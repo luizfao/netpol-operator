@@ -22,6 +22,7 @@
 .app-table td { vertical-align: middle; }
 .app-table .app-empty { text-align: center; padding-block: var(--pf-t--global--spacer--xl); color: var(--pf-t--global--text--color--subtle); }
 /* Muitas colunas: os nomes quebram só se não couberem, e a tabela rola. */
+.app-traffic .pf-v6-c-table__th { white-space: normal; overflow-wrap: normal; }
 .app-traffic .app-resource, .app-traffic .app-subtle { overflow-wrap: break-word; }
 .app-desc .pf-v6-svg { transform: scaleY(-1); }
 .app-search { width: min(20rem, 100%); }

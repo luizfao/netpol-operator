@@ -139,6 +139,7 @@ type Manager struct {
 	mu       sync.Mutex
 	items    map[string]*Collection
 	pending  map[string]lookup
+	looked   map[string]time.Time // última consulta de cada nome DNS
 	facts    *cluster.Facts
 	factsAt  time.Time
 	lastFlow time.Time

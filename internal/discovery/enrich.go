@@ -1,6 +1,7 @@
 package discovery
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"maps"
@@ -25,6 +26,7 @@ const (
 
 	lookupEvery = 2 * time.Second
 	saveEvery   = 30 * time.Second
+	namesCheck  = 5 * time.Second
 	namesEvery  = time.Minute
 	factsEvery  = 5 * time.Minute
 )
@@ -72,7 +74,7 @@ func (m *Manager) Start(ctx context.Context) error {
 		}
 	}
 	go every(lookupEvery, m.lookupTargets)
-	go every(namesEvery, m.resolveNames)
+	go every(namesCheck, m.resolveNames)
 	go every(lookupEvery, m.refreshFacts)
 	every(saveEvery, func(context.Context) error { return m.expireAndSave() })
 	return m.expireAndSave()
@@ -237,17 +239,32 @@ func (m *Manager) onNodes(addrs []string) bool {
 }
 
 // resolveNames liga os nomes consultados aos IPs externos vistos. A fonte informa a pergunta
-// de DNS, mas não a resposta, então o operador repete a consulta.
+// de DNS, mas não a resposta, então o operador repete a consulta: logo para um nome novo e a
+// cada namesEvery para os demais, começando pelos que esperam há mais tempo.
 func (m *Manager) resolveNames(ctx context.Context) error {
 	m.mu.Lock()
-	round := map[string][]string{}
+	round, seen := map[string][]string{}, map[string]time.Time{}
 	for ns, c := range m.items {
 		if !c.Active {
 			continue
 		}
-		names := slices.SortedFunc(maps.Keys(c.Names), func(a, b string) int { return c.Names[b].Compare(c.Names[a]) })
+		var names []string
+		for name := range c.Names {
+			if seen[name] = m.looked[name]; !m.clock().Before(seen[name].Add(namesEvery)) {
+				names = append(names, name)
+			}
+		}
+		slices.SortFunc(names, func(a, b string) int {
+			return cmp.Or(seen[a].Compare(seen[b]), c.Names[b].Compare(c.Names[a]))
+		})
 		round[ns] = names[:min(len(names), namesByRound)]
 	}
+	for _, names := range round {
+		for _, name := range names {
+			seen[name] = m.clock()
+		}
+	}
+	m.looked = seen // só nomes de coletas ativas, então não cresce além do limite delas
 	m.mu.Unlock()
 	for ns, names := range round {
 		for _, name := range names {
