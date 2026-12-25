@@ -31,6 +31,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/luizfao/netpol-operator/api/v1alpha1"
+	"github.com/luizfao/netpol-operator/internal/audit"
 	"github.com/luizfao/netpol-operator/internal/cluster"
 )
 
@@ -70,7 +71,11 @@ func setup(t *testing.T) (*httptest.Server, client.Client, func(user string, gro
 		return cl
 	}
 	c := as("")
-	s := &Server{Client: c, Auth: ClusterAuthorizer{Client: kubernetes.NewForConfigOrDie(cfg)},
+	store, err := audit.Open("", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	s := &Server{Client: c, Audit: store, Auth: ClusterAuthorizer{Client: kubernetes.NewForConfigOrDie(cfg)},
 		Discover: cluster.Discoverer{Reader: c}.Discover, PolicyTests: true}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
@@ -81,6 +86,15 @@ func must(t *testing.T, err error) {
 	t.Helper()
 	if err != nil {
 		t.Fatal(err)
+	}
+}
+
+func waitFor(t *testing.T, ok func() bool) {
+	t.Helper()
+	for deadline := time.Now().Add(20 * time.Second); !ok(); time.Sleep(200 * time.Millisecond) {
+		if time.Now().After(deadline) {
+			t.Fatal("a condição não foi atendida em 20 segundos")
+		}
 	}
 }
 

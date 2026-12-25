@@ -33,3 +33,12 @@ spec:
     ports:
     - protocol: TCP
       port: 8443
+  # Webhook da auditoria.
+  # O kube-apiserver roda em host network.
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          policy-group.network.openshift.io/host-network: ""
+    ports:
+    - protocol: TCP
+      port: 9443

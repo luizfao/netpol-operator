@@ -50,3 +50,7 @@
 /* O foco contorna o campo inteiro, não o input dentro dele. */
 .pf-v6-c-form-control > :focus-visible, .app-search input:focus-visible { outline: none; }
 .pf-v6-c-form-control:has(> :focus-visible), .app-search:has(:focus-visible) { outline: 2px solid var(--pf-t--global--border--color--clicked); outline-offset: -1px; }
+.app-line { display: block; }
+.app-added { background: var(--pf-t--global--color--nonstatus--green--default); color: var(--pf-t--global--text--color--nonstatus--on-green--default); }
+.app-removed { background: var(--pf-t--global--color--nonstatus--red--default); color: var(--pf-t--global--text--color--nonstatus--on-red--default); }
+.app-inline { display: flex; align-items: center; gap: var(--pf-t--global--spacer--sm); }

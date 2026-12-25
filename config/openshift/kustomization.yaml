@@ -6,6 +6,7 @@ resources:
 - ../ui
 - ../admission
 - networkpolicy.yaml
+- ../audit
 - ../tests
 
 patches:

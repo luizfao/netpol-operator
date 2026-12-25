@@ -1,0 +1,11 @@
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: netpol-operator-data
+  namespace: netpol-operator-system
+spec:
+  accessModes: ["ReadWriteOnce"]
+  resources:
+    requests:
+      storage: 5Gi
+  # Sem storageClassName, usa a StorageClass padrão do cluster.

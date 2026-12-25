@@ -9,7 +9,10 @@ O projeto segue a estrutura do [Operator SDK](https://sdk.operatorframework.io/)
 | `internal/cluster` | Descoberta de IPs e cálculo de `clusterEgress` |
 | `internal/controller` | Reconciliação |
 | `internal/ui` | API e páginas da interface, sem etapa de build ([como criar telas](interface.md)) |
+| `internal/audit` | Registro, webhook e comparação da [auditoria](auditoria.md) |
 | `config/openshift` | Instalação completa no OpenShift |
+| `config/openshift-storage` | A mesma, com volume (`config/storage`) |
+| `config/audit` | Webhook, papel e NetworkPolicy da auditoria |
 | `config/admission` | Trava de NetworkPolicies |
 
 ## Comandos
@@ -34,5 +37,6 @@ A interface fica em http://127.0.0.1:8090. Sem login, ela age com as permissões
 
 - Siga as [regras de segurança para mudanças](seguranca.md#regras-para-mudanças).
 - Uma decisão que muda a API, as permissões ou as dependências ganha um registro em [decisoes](decisoes/README.md).
+- Código que altera o cluster ou atende uma ação do usuário registra o resultado com `audit.Recorder`.
 - Mudou um campo, uma permissão ou uma opção? Atualize [configuracao.md](configuracao.md) no mesmo commit.
 - Uma regra de NetworkPolicy sem destino (`to` vazio) libera tudo. Código que gera regras deve falhar em vez de devolver uma assim.

@@ -1,0 +1,10 @@
+# Para quem investiga: vê e exporta a auditoria, sem poder alterar nada.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: netpol-operator-auditor
+rules:
+# Permissão consultada pela interface. Não existe um recurso com este nome.
+- apiGroups: ["netpol.luizfao.github.io"]
+  resources: ["auditevents"]
+  verbs: ["get"]
