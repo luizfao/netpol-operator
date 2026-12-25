@@ -193,23 +193,7 @@ func TestPermissions(t *testing.T) {
 		}
 	})
 
-	t.Run("admin pede, vê e apaga um teste", func(t *testing.T) {
-		code, body := call(t, srv, "admin-token", "POST", "namespaces/loja/tests", `{"destinations":[{"host":"192.0.2.1","port":443}]}`)
-		var created v1alpha1.NetworkPolicyTest
-		must(t, json.Unmarshal([]byte(body), &created))
-		if code != 200 || created.Annotations[AnnotationRequestedBy] == "" {
-			t.Fatalf("criar: %d %s", code, body)
-		}
-		if _, body = call(t, srv, "admin-token", "GET", "tests", ""); !strings.Contains(body, created.Name) {
-			t.Fatalf("listar: %s", body)
-		}
-		if code, body = call(t, srv, "admin-token", "POST", "namespaces/loja/tests", `{"destinations":[{"host":"a b","port":443}]}`); code != 422 {
-			t.Fatalf("destino inválido: %d %s", code, body)
-		}
-		if code, body = call(t, srv, "admin-token", "DELETE", "namespaces/loja/tests/"+created.Name, ""); code != 200 {
-			t.Fatalf("apagar: %d %s", code, body)
-		}
-	})
+	t.Run("admin pede, vê e apaga um teste", func(t *testing.T) { testPolicyTests(t, srv) })
 
 	t.Run("a API recusa NetworkPolicy de quem não é admin", func(t *testing.T) {
 		raw, err := os.ReadFile("../../config/admission/networkpolicy_guard.yaml")
@@ -253,6 +237,25 @@ func TestPermissions(t *testing.T) {
 		// O garbage collector precisa apagar as policies de um perfil excluído.
 		must(t, as("system:serviceaccount:kube-system:generic-garbage-collector", "system:masters").Delete(ctx, np("antes")))
 	})
+}
+
+func testPolicyTests(t *testing.T, srv *httptest.Server) {
+	t.Helper()
+	code, body := call(t, srv, "admin-token", "POST", "namespaces/loja/tests", `{"destinations":[{"host":"192.0.2.1","port":443}]}`)
+	var created v1alpha1.NetworkPolicyTest
+	must(t, json.Unmarshal([]byte(body), &created))
+	if code != 200 || created.Annotations[AnnotationRequestedBy] == "" {
+		t.Fatalf("criar: %d %s", code, body)
+	}
+	if _, body = call(t, srv, "admin-token", "GET", "tests", ""); !strings.Contains(body, created.Name) {
+		t.Fatalf("listar: %s", body)
+	}
+	if code, body = call(t, srv, "admin-token", "POST", "namespaces/loja/tests", `{"destinations":[{"host":"a b","port":443}]}`); code != 422 {
+		t.Fatalf("destino inválido: %d %s", code, body)
+	}
+	if code, body = call(t, srv, "admin-token", "DELETE", "namespaces/loja/tests/"+created.Name, ""); code != 200 {
+		t.Fatalf("apagar: %d %s", code, body)
+	}
 }
 
 // O administrador libera um grupo em um namespace, e só nele. A trava já está ativa.
