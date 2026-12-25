@@ -106,9 +106,10 @@ func main() {
 	flag.BoolVar(&enableHTTP2, "enable-http2", false,
 		"If set, HTTP/2 will be enabled for the metrics and webhook servers")
 	flag.StringVar(&uiAddr, "ui-bind-address", "0",
-		"Endereço da interface web, por exemplo 127.0.0.1:8090 atrás do oauth-proxy. 0 desliga a interface.")
+		"Endereço da interface web, por exemplo 127.0.0.1:8090 atrás do oauth-proxy. "+
+			"Só aceita loopback. 0 desliga a interface.")
 	flag.BoolVar(&uiNoAuth, "ui-insecure-no-auth", false,
-		"Desliga a autenticação da interface. Só para desenvolvimento; exige um endereço de loopback.")
+		"Desliga a autenticação da interface. Só para desenvolvimento; não use em um cluster.")
 	flag.StringVar(&dataDir, "data-dir", "",
 		"Diretório para dados persistentes, em um volume. Vazio mantém os dados só em memória.")
 	flag.StringVar(&flowsAddr, "discovery-bind-address", "0",
@@ -118,9 +119,7 @@ func main() {
 	flag.StringVar(&flowsTokenFile, "discovery-token-file", "", "Arquivo com o token exigido de quem envia fluxos.")
 	flag.BoolVar(&policyTests, "enable-policy-tests", false,
 		"Liga os testes de NetworkPolicy (NetworkPolicyTest). Exige as permissões de config/tests.")
-	opts := zap.Options{
-		Development: true,
-	}
+	opts := zap.Options{} // JSON, para coletores de log; --zap-devel volta ao formato de leitura
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
 
@@ -358,9 +357,16 @@ func setupPolicyTests(
 	}).SetupWithManager(mgr)
 }
 
-// uiAuthorizer só aceita a interface sem autenticação em loopback, para que o flag de
-// desenvolvimento não exponha a conta do operador em um cluster.
+// uiAuthorizer só aceita loopback: a interface fala HTTP, e em outro endereço os tokens dos
+// usuários passariam pela rede sem criptografia. Quem a publica é o proxy do mesmo pod.
 func uiAuthorizer(mgr ctrl.Manager, addr string, noAuth bool) (ui.Authorizer, error) {
+	host, _, err := net.SplitHostPort(addr)
+	if err != nil {
+		return nil, err
+	}
+	if !ui.IsLoopback(host) {
+		return nil, fmt.Errorf("--ui-bind-address exige um endereço de loopback, recebeu %q", addr)
+	}
 	if !noAuth {
 		// Um usuário comum gera uma consulta de permissão por namespace; o limite padrão
 		// do client-go (5 por segundo) travaria a tela.
@@ -368,13 +374,6 @@ func uiAuthorizer(mgr ctrl.Manager, addr string, noAuth bool) (ui.Authorizer, er
 		cfg.QPS, cfg.Burst = 200, 400
 		cs, err := kubernetes.NewForConfig(cfg)
 		return ui.ClusterAuthorizer{Client: cs}, err
-	}
-	host, _, err := net.SplitHostPort(addr)
-	if err != nil {
-		return nil, err
-	}
-	if ip := net.ParseIP(host); host != "localhost" && (ip == nil || !ip.IsLoopback()) {
-		return nil, fmt.Errorf("--ui-insecure-no-auth exige um endereço de loopback, recebeu %q", addr)
 	}
 	return ui.NoAuth{}, nil
 }

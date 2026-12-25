@@ -22,7 +22,5 @@ resources:
 # default, aiding admins in cluster management. Those roles are
 # not used by the netpol-operator itself. You can comment the following lines
 # if you do not want those helpers be installed with your Project.
-- networkpolicyprofile_admin_role.yaml
-- networkpolicyprofile_editor_role.yaml
 - networkpolicyprofile_viewer_role.yaml
 

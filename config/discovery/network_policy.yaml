@@ -1,6 +1,5 @@
-# Só o Network Observability alcança o receptor de fluxos. As outras portas do operador
-# (interface, métricas, webhook) continuam abertas como sem esta policy, porque uma policy de
-# entrada fecha tudo o que não cita.
+# Porta 4318, só para o Network Observability. Soma-se a config/openshift/networkpolicy.yaml,
+# que fecha as demais entradas do pod do operador.
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -18,12 +17,5 @@ spec:
         matchLabels:
           kubernetes.io/metadata.name: netobserv # spec.namespace do FlowCollector
     ports:
-    - port: 4318
-      protocol: TCP
-  - ports:
-    - port: 1
-      endPort: 4317
-      protocol: TCP
-    - port: 4319
-      endPort: 65535
-      protocol: TCP
+    - protocol: TCP
+      port: 4318

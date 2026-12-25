@@ -22,6 +22,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -29,6 +30,9 @@ import (
 	. "github.com/onsi/gomega"
 
 	corev1 "k8s.io/api/core/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -37,6 +41,7 @@ import (
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
+	"sigs.k8s.io/yaml"
 
 	netpolv1alpha1 "github.com/luizfao/netpol-operator/api/v1alpha1"
 	"github.com/luizfao/netpol-operator/internal/cluster"
@@ -95,7 +100,8 @@ var _ = BeforeSuite(func() {
 	Expect(err).NotTo(HaveOccurred())
 	Expect(k8sClient).NotTo(BeNil())
 
-	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: scheme.Scheme, Metrics: metricsserver.Options{BindAddress: "0"}})
+	installOperatorAccess()
+	mgr, err := ctrl.NewManager(operatorConfig(), ctrl.Options{Scheme: scheme.Scheme, Metrics: metricsserver.Options{BindAddress: "0"}})
 	Expect(err).NotTo(HaveOccurred())
 	discover := cluster.Discoverer{Reader: mgr.GetAPIReader(), Resolver: net.DefaultResolver}.Discover
 	Expect((&NetworkPolicyProfileReconciler{
@@ -120,6 +126,33 @@ var _ = BeforeSuite(func() {
 		Expect(mgr.Start(ctx)).To(Succeed())
 	}()
 })
+
+// installOperatorAccess instala as permissões e a trava de pods dos manifestos, para os
+// controllers rodarem nos testes só com o que recebem no cluster.
+func installOperatorAccess() {
+	apply := func(file string) {
+		raw, err := os.ReadFile(filepath.Join("..", "..", "config", file))
+		Expect(err).NotTo(HaveOccurred())
+		for doc := range strings.SplitSeq(string(raw), "\n---\n") {
+			var obj unstructured.Unstructured
+			Expect(yaml.Unmarshal([]byte(strings.TrimPrefix(doc, "---\n")), &obj.Object)).To(Succeed())
+			Expect(k8sClient.Create(ctx, &obj)).To(Succeed())
+		}
+	}
+	apply("rbac/role.yaml")
+	apply("tests/role.yaml")
+	apply("tests/pod_guard.yaml")
+	Expect(k8sClient.Create(ctx, &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "manager-role"},
+		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "manager-role"},
+		Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: "User", Name: operatorUser}}})).To(Succeed())
+}
+
+// operatorConfig age como a conta do operador.
+func operatorConfig() *rest.Config {
+	c := rest.CopyConfig(cfg)
+	c.Impersonate = rest.ImpersonationConfig{UserName: operatorUser}
+	return c
+}
 
 var _ = AfterSuite(func() {
 	By("tearing down the test environment")

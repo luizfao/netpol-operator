@@ -38,8 +38,6 @@ const (
 	kindPod     = "Pod"
 	kindService = "Service"
 	kindNode    = "Node"
-	// ephemeral é o início da faixa em que o Linux escolhe portas de cliente.
-	ephemeral = 32768
 )
 
 // orient diz quem é o cliente e quem é o servidor. reply é verdadeiro quando o fluxo foi do

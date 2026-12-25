@@ -63,7 +63,7 @@ func (r *Receiver) Start(ctx context.Context) error {
 		// HTTP/2 fica desligado, como nos outros servidores do operador.
 		TLSNextProto: map[string]func(*http.Server, *tls.Conn, http.Handler){},
 	}
-	go func() {
+	go func() { //nolint:gosec // G118: ctx já terminou; o encerramento precisa de prazo próprio
 		<-ctx.Done()
 		stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()

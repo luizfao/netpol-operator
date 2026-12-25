@@ -10,10 +10,13 @@ rules:
   verbs: ["get", "list", "create", "delete"]
 - apiGroups: ["netpol.luizfao.github.io"]
   resources: ["networkpolicytests"]
-  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+  verbs: ["get", "list", "watch", "create", "update", "delete"]
 - apiGroups: ["netpol.luizfao.github.io"]
-  resources: ["networkpolicytests/status", "networkpolicytests/finalizers"]
-  verbs: ["update", "patch"]
+  resources: ["networkpolicytests/status"]
+  verbs: ["patch"]
+- apiGroups: ["netpol.luizfao.github.io"]
+  resources: ["networkpolicytests/finalizers"]
+  verbs: ["update"]
 ---
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRoleBinding

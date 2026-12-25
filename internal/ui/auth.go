@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"net"
 	"net/http"
 	"strings"
 
@@ -28,7 +29,8 @@ type ClusterAuthorizer struct{ Client kubernetes.Interface }
 // Cabeçalhos com nome de usuário não são aceitos: só o token prova a identidade.
 func (a ClusterAuthorizer) Authenticate(r *http.Request) (*authnv1.UserInfo, error) {
 	token := r.Header.Get("X-Forwarded-Access-Token")
-	if token == "" {
+	forwarded := token != ""
+	if !forwarded {
 		token, _ = strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
 	}
 	if token == "" {
@@ -42,14 +44,23 @@ func (a ClusterAuthorizer) Authenticate(r *http.Request) (*authnv1.UserInfo, err
 	if !res.Status.Authenticated {
 		return nil, nil
 	}
+	if forwarded {
+		// O token do oauth-proxy tem escopo reduzido (user:info), que negaria tudo; o que vale
+		// aqui é o RBAC do usuário e dos grupos. Um Bearer, ao contrário, conserva os escopos:
+		// um token limitado, dado a outro aplicativo, não pode valer mais aqui do que na API.
+		res.Status.User.Extra = nil
+	}
 	return &res.Status.User, nil
 }
 
-// Allowed consulta o RBAC. Os "extra" ficam de fora porque o token do oauth-proxy tem escopo
-// reduzido (user:info), que negaria tudo; o que vale aqui é o RBAC do usuário e dos grupos.
+// Allowed consulta o RBAC do usuário e dos grupos.
 func (a ClusterAuthorizer) Allowed(ctx context.Context, u *authnv1.UserInfo, attr authzv1.ResourceAttributes) (bool, error) {
+	extra := make(map[string]authzv1.ExtraValue, len(u.Extra))
+	for k, v := range u.Extra {
+		extra[k] = authzv1.ExtraValue(v)
+	}
 	res, err := a.Client.AuthorizationV1().SubjectAccessReviews().Create(ctx, &authzv1.SubjectAccessReview{
-		Spec: authzv1.SubjectAccessReviewSpec{User: u.Username, UID: u.UID, Groups: u.Groups, ResourceAttributes: &attr},
+		Spec: authzv1.SubjectAccessReviewSpec{User: u.Username, UID: u.UID, Groups: u.Groups, Extra: extra, ResourceAttributes: &attr},
 	}, metaCreate)
 	if err != nil {
 		return false, err
@@ -60,12 +71,26 @@ func (a ClusterAuthorizer) Allowed(ctx context.Context, u *authnv1.UserInfo, att
 // NoAuth libera tudo; só para desenvolvimento local (--ui-insecure-no-auth).
 type NoAuth struct{}
 
-// Authenticate devolve um usuário fictício.
-func (NoAuth) Authenticate(*http.Request) (*authnv1.UserInfo, error) {
+// Authenticate devolve um usuário fictício. Só atende por um nome local: um site malicioso
+// pode apontar o próprio domínio para 127.0.0.1 e chegar aqui pelo navegador (DNS rebinding).
+func (NoAuth) Authenticate(r *http.Request) (*authnv1.UserInfo, error) {
+	host, _, err := net.SplitHostPort(r.Host)
+	if err != nil {
+		host = r.Host
+	}
+	if !IsLoopback(host) {
+		return nil, nil
+	}
 	return &authnv1.UserInfo{Username: "dev"}, nil
 }
 
 // Allowed sempre permite.
 func (NoAuth) Allowed(context.Context, *authnv1.UserInfo, authzv1.ResourceAttributes) (bool, error) {
 	return true, nil
+}
+
+// IsLoopback diz se o host, sem porta, é a própria máquina.
+func IsLoopback(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || ip != nil && ip.IsLoopback()
 }

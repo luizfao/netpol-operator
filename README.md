@@ -35,6 +35,7 @@ O que ele faz além de copiar policies:
 | Criar perfis, usar a interface e resolver problemas | [Guia de uso](docs/uso.md) |
 | Consultar os campos do perfil, permissões e opções de instalação | [Configuração](docs/configuracao.md) |
 | Entender por que o operador é assim | [Decisões](docs/decisoes/README.md) |
+| Proteger a instalação e conhecer os limites | [Segurança](docs/seguranca.md) |
 | Alterar o código | [Desenvolvimento](docs/desenvolvimento.md) |
 
 ## Situação

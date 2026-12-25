@@ -22,11 +22,14 @@ spec:
         # A interface confere este token na API e usa o RBAC do usuário.
         - --pass-access-token=true
         - --skip-provider-button=true
+        # O padrão é uma semana, mais do que dura o token do OpenShift.
+        - --cookie-expire=8h
         ports:
         - name: ui
           containerPort: 8444
         securityContext:
           allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
           capabilities:
             drop: ["ALL"]
         resources:
