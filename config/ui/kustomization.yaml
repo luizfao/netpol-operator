@@ -5,3 +5,4 @@ resources:
 - service.yaml
 - route.yaml
 - admin_role.yaml
+- namespace_editor_role.yaml

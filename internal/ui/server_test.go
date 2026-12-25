@@ -230,9 +230,76 @@ func TestPermissions(t *testing.T) {
 			t.Errorf("ServiceAccount: %v", err)
 		}
 		must(t, as("ana", "system:masters").Create(ctx, np("admin")))
+		testDelegation(t, c, as, np)
 		// O garbage collector precisa apagar as policies de um perfil excluído.
 		must(t, as("system:serviceaccount:kube-system:generic-garbage-collector", "system:masters").Delete(ctx, np("antes")))
 	})
+}
+
+// O administrador libera um grupo em um namespace, e só nele. A trava já está ativa.
+func testDelegation(t *testing.T, c client.Client, as func(string, ...string) client.Client, np func(string) *networkingv1.NetworkPolicy) {
+	t.Helper()
+	ctx := context.Background()
+	raw, err := os.ReadFile("../../config/ui/namespace_editor_role.yaml")
+	must(t, err)
+	var role rbacv1.ClusterRole
+	must(t, yaml.UnmarshalStrict(raw, &role))
+	must(t, c.Create(ctx, &role))
+	grant := func(ns, group string) *rbacv1.RoleBinding {
+		return &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "rede-" + group},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: role.Name},
+			Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: "Group", Name: group}}}
+	}
+	must(t, c.Create(ctx, grant("loja", "redes-loja")))
+	// bia também tem "edita" no financeiro: o RBAC deixaria, e quem recusa é a trava.
+	must(t, c.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "financeiro", Name: "bia"},
+		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "edita"},
+		Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: "User", Name: "bia"}}}))
+	bia := as("bia", "redes-loja", "system:authenticated")
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		if err = bia.Create(ctx, np("delegada")); err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("grupo liberado não conseguiu criar: %v", err)
+		}
+	}
+	changed := np("delegada")
+	must(t, bia.Get(ctx, client.ObjectKeyFromObject(changed), changed))
+	changed.Labels = map[string]string{"a": "b"}
+	must(t, bia.Update(ctx, changed))
+	must(t, bia.Delete(ctx, changed))
+	other := np("delegada")
+	other.Namespace = "financeiro"
+	if err := bia.Create(ctx, other); !apierrors.IsForbidden(err) || !strings.Contains(err.Error(), "NetworkPolicyProfile") {
+		t.Errorf("outro namespace: %v", err)
+	}
+	if err := bia.Create(ctx, &v1alpha1.NetworkPolicyProfile{ObjectMeta: metav1.ObjectMeta{Name: "da-bia"}}); !apierrors.IsForbidden(err) {
+		t.Errorf("perfil: %v", err)
+	}
+
+	// Quem administra o namespace não consegue conceder o acesso a si mesmo.
+	must(t, c.Create(ctx, &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: "loja", Name: "dono"}, Rules: []rbacv1.PolicyRule{
+		{APIGroups: []string{rbacv1.GroupName}, Resources: []string{"rolebindings", "roles"}, Verbs: []string{"create"}},
+		{APIGroups: []string{"networking.k8s.io"}, Resources: []string{"networkpolicies"}, Verbs: []string{"*"}},
+		{APIGroups: []string{""}, Resources: []string{"namespaces"}, Verbs: []string{"get"}}}}))
+	must(t, c.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "loja", Name: "dono"},
+		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "dono"},
+		Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: "User", Name: "caio"}}}))
+	caio := as("caio", "system:authenticated")
+	for deadline := time.Now().Add(20 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+		// Espera o papel de dono valer, para a recusa abaixo não ser só atraso do RBAC.
+		err := caio.Create(ctx, &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: "loja", Name: "vazia"}}, client.DryRunAll)
+		if err == nil {
+			break
+		}
+		if time.Now().After(deadline) {
+			t.Fatal(err)
+		}
+	}
+	if err := caio.Create(ctx, grant("loja", "time-do-caio")); !apierrors.IsForbidden(err) || !strings.Contains(err.Error(), "manage") {
+		t.Errorf("conceder a si mesmo: %v", err)
+	}
 }
 
 func TestDescribeService(t *testing.T) {

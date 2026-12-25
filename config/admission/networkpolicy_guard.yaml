@@ -1,11 +1,12 @@
-# Só altera NetworkPolicies quem também pode alterar perfis (networkpolicyprofiles).
+# Só altera NetworkPolicies quem pode alterar perfis (networkpolicyprofiles) ou recebeu o
+# ClusterRole netpol-operator-namespace-editor no namespace.
 #
 # O papel padrão "edit" permite criar e apagar NetworkPolicies no próprio namespace. Como elas
 # são aditivas, um usuário poderia abrir o que o perfil fechou, e o RBAC não tem como negar.
 #
 # Contas da plataforma (kube-system, openshift-*) ficam de fora: o garbage collector, o
 # controlador de namespaces, o OpenShift GitOps e os operadores da Red Hat precisam continuar
-# funcionando. Qualquer outra automação precisa receber o ClusterRole netpol-operator-admin.
+# funcionando. Qualquer outra automação precisa receber um dos dois papéis.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -25,11 +26,13 @@ spec:
       !request.userInfo.username.startsWith('system:serviceaccount:kube-system:') &&
       !request.userInfo.username.startsWith('system:serviceaccount:openshift-')
   validations:
-  - expression: "authorizer.group('netpol.luizfao.github.io').resource('networkpolicyprofiles').check('update').allowed()"
+  - expression: >-
+      authorizer.group('netpol.luizfao.github.io').resource('networkpolicyprofiles').check('update').allowed() ||
+      authorizer.group('netpol.luizfao.github.io').resource('networkpolicies').namespace(request.namespace).check('manage').allowed()
     reason: Forbidden
     message: >-
-      As NetworkPolicies deste cluster são geridas pelo netpol-operator. Peça a mudança a um
-      administrador, que pode alterá-la no perfil (NetworkPolicyProfile).
+      As NetworkPolicies deste cluster são geridas pelo netpol-operator. Peça a um administrador
+      a mudança no perfil (NetworkPolicyProfile) ou o acesso para alterá-las neste namespace.
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

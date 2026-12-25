@@ -12,3 +12,4 @@ Cada arquivo registra uma decisão, o motivo e o que se perde com ela. Para muda
 | [0006](0006-interface-no-operador.md) | Interface embutida no operador, com o RBAC de quem a usa | Aceita |
 | [0007](0007-aplicacao-por-namespace.md) | Validar tudo antes de alterar um namespace | Aceita |
 | [0008](0008-namespaces-no-perfil.md) | O perfil lista os namespaces em que vale | Aceita |
+| [0009](0009-delegar-por-namespace.md) | Delegar NetworkPolicies por namespace | Aceita |

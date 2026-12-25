@@ -1,0 +1,17 @@
+# Para deixar um grupo criar e alterar NetworkPolicies diretamente, sem editar perfis.
+# Associe com um RoleBinding para valer só em um namespace.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: namespace-editor
+rules:
+- apiGroups: ["networking.k8s.io"]
+  resources: ["networkpolicies"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+# Permissão consultada pela trava de NetworkPolicies. Não existe um recurso com este nome.
+- apiGroups: ["netpol.luizfao.github.io"]
+  resources: ["networkpolicies"]
+  verbs: ["manage"]
+- apiGroups: [""]
+  resources: ["namespaces"]
+  verbs: ["get"]
