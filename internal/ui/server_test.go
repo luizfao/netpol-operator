@@ -42,6 +42,14 @@ user-token,joao,2,time-loja
 // Um kube-apiserver de verdade, com RBAC e tokens, para o teste de permissões valer algo.
 func setup(t *testing.T) (*httptest.Server, client.Client, func(user string, groups ...string) client.Client) {
 	t.Helper()
+	s, as := newServer(t)
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	return srv, s.Client, as
+}
+
+func newServer(t *testing.T) (*Server, func(user string, groups ...string) client.Client) {
+	t.Helper()
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Skip("KUBEBUILDER_ASSETS ausente; use make test")
 	}
@@ -75,11 +83,8 @@ func setup(t *testing.T) (*httptest.Server, client.Client, func(user string, gro
 	if err != nil {
 		t.Fatal(err)
 	}
-	s := &Server{Client: c, Audit: store, Auth: ClusterAuthorizer{Client: kubernetes.NewForConfigOrDie(cfg)},
-		Discover: cluster.Discoverer{Reader: c}.Discover, PolicyTests: true}
-	srv := httptest.NewServer(s.Handler())
-	t.Cleanup(srv.Close)
-	return srv, c, as
+	return &Server{Client: c, Audit: store, Auth: ClusterAuthorizer{Client: kubernetes.NewForConfigOrDie(cfg)},
+		Discover: cluster.Discoverer{Reader: c}.Discover, PolicyTests: true}, as
 }
 
 func must(t *testing.T, err error) {

@@ -1,0 +1,5 @@
+# Instalação completa no OpenShift com a descoberta de tráfego.
+resources:
+- ../openshift
+components:
+- ../discovery
