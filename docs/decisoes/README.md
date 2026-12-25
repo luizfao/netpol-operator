@@ -16,4 +16,5 @@ Cada arquivo registra uma decisão, o motivo e o que se perde com ela. Para muda
 | [0010](0010-visual-do-openshift.md) | Visual do console do OpenShift, com o CSS do PatternFly | Aceita |
 | [0011](0011-testes-com-trafego-real.md) | Testar as policies com conexões reais | Aceita |
 | [0012](0012-auditoria.md) | Auditoria própria, em arquivos encadeados por hash | Aceita |
+| [0013](0013-descoberta-de-trafego.md) | Descoberta de tráfego pelo Network Observability | Proposta |
 | [0014](0014-policies-do-operador.md) | As policies do operador só mudam pelo perfil | Aceita |

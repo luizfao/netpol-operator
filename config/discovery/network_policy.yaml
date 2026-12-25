@@ -1,0 +1,21 @@
+# Porta 4318, só para o Network Observability. Soma-se a config/openshift/networkpolicy.yaml,
+# que fecha as demais entradas do pod do operador.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-operator-flows
+  namespace: netpol-operator-system
+spec:
+  podSelector:
+    matchLabels:
+      control-plane: controller-manager
+      app.kubernetes.io/name: netpol-operator
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: netobserv # spec.namespace do FlowCollector
+    ports:
+    - protocol: TCP
+      port: 4318

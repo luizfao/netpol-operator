@@ -29,6 +29,7 @@ import (
 	"github.com/luizfao/netpol-operator/api/v1alpha1"
 	"github.com/luizfao/netpol-operator/internal/audit"
 	"github.com/luizfao/netpol-operator/internal/cluster"
+	"github.com/luizfao/netpol-operator/internal/discovery"
 	"github.com/luizfao/netpol-operator/internal/profile"
 )
 
@@ -46,6 +47,8 @@ type Server struct {
 	Auth              Authorizer
 	OperatorNamespace string
 	Discover          func(context.Context) (*cluster.Facts, error)
+	// Traffic guarda as coletas de tráfego; nil desliga a descoberta.
+	Traffic *discovery.Manager
 	// PolicyTests publica as rotas de teste. Fica desligado quando o operador não as executa.
 	PolicyTests bool
 	// Audit guarda as ações da interface e as mostra a quem tem acesso à auditoria.
@@ -103,6 +106,9 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/audit/export", s.exportAudit)
 	mux.Handle("POST /api/yaml/render", s.api(renderYAML))
 	mux.Handle("POST /api/yaml/parse", s.api(parseYAML))
+	if s.Traffic != nil {
+		s.trafficRoutes(mux)
+	}
 	if s.PolicyTests {
 		mux.Handle("GET /api/tests", s.api(s.listTests))
 		mux.Handle("POST /api/namespaces/{namespace}/tests", s.api(s.createTest))
@@ -203,7 +209,8 @@ func (s *Server) me(r *http.Request, u *authnv1.UserInfo) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"user": u.Username, "admin": admin, "audit": auditor, "policyTests": s.PolicyTests}, nil
+	return map[string]any{"user": u.Username, "admin": admin, "audit": auditor,
+		"policyTests": s.PolicyTests, "discovery": s.Traffic != nil}, nil
 }
 
 // PolicyView é uma NetworkPolicy existente, de qualquer origem.

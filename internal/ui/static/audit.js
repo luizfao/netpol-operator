@@ -6,6 +6,8 @@ const RESULTS = { success: ['success', 'Concluída'], denied: ['danger', 'Recusa
 const ACTIONS = {
   create: 'Criou', update: 'Alterou', delete: 'Apagou', request: 'Tentou', 'audit.start': 'Iniciou a auditoria',
   'audit.baseline': 'Registrou o ponto de partida', 'audit.export': 'Exportou a auditoria', 'audit.prune': 'Apagou registros antigos',
+  'discovery.start': 'Iniciou a coleta de tráfego', 'discovery.stop': 'Parou a coleta de tráfego',
+  'discovery.delete': 'Apagou a coleta de tráfego', 'discovery.export': 'Gerou policies da coleta',
 };
 const OBSERVED = { create: 'Apareceu', update: 'Mudou', delete: 'Sumiu' };
 const BADGES = { NetworkPolicy: 'NP', NetworkPolicyProfile: 'NPP', Namespace: 'NS' };

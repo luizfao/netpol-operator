@@ -3,10 +3,11 @@ import {
   $, alert, api, button, card, check, columns, control, datalist, details, dialog, emptyState, field, footer, form, go, h, href,
   label, labels, leave, link, menu, notice, page, resource, run, search, table, tabs, toolbar, yamlView,
 } from './ui.js';
+import * as discovery from './discovery.js';
 import * as audit from './audit.js';
 import * as tests from './tests.js';
 
-const state = { me: null, cluster: null, profiles: [], policies: [], selected: new Set(), edit: null };
+const state = { me: null, cluster: null, profiles: [], policies: [], selected: new Set(), edit: null, draft: null };
 const DEFAULT_KEY = 'netpol.luizfao.github.io/profile';
 const NS_LABEL = 'kubernetes.io/metadata.name';
 const STATES = {
@@ -111,6 +112,7 @@ const SCREENS = {
   policies: { group: 'Políticas de rede', title: 'Policies em uso', show: () => true, load: async () => { state.policies = await api('GET', 'policies'); }, view: viewPolicies },
   tests: { group: 'Políticas de rede', title: 'Testes', show: () => admin() && state.me.policyTests, load: tests.load, view: tests.view },
   cluster: { group: 'Rede do cluster', title: 'Endereços e Services', show: admin, load: loadAdmin, view: viewCluster },
+  discovery: { group: 'Rede do cluster', title: 'Descoberta de tráfego', show: () => state.me.discovery, load: discovery.load, view: (ns) => discovery.view(admin() && openDraft, ns) },
   audit: { group: 'Segurança', title: 'Auditoria', show: () => state.me.audit, load: audit.load, view: audit.view },
 };
 
@@ -142,8 +144,20 @@ const stateLabel = (st, text, title) => label(STATES[st]?.[0], text, title);
 const none = (text = '—') => h('span', { class: 'app-subtle' }, text);
 const notFound = (title, ...back) => page({ title }, emptyState('Não encontrado', 'O item não existe mais ou você não tem acesso a ele.', link('Voltar para a lista', ...back)));
 
+// openDraft abre no editor um perfil que ainda não foi gravado.
+function openDraft(profile) { state.draft = profile; go('profiles', '~new'); }
+
 function viewProfiles(name) {
-  if (name === '~new') return viewEditor();
+  if (name === '~new') {
+    const { draft } = state;
+    state.draft = null;
+    const same = draft && state.profiles.find((x) => x.metadata.name === draft.metadata.name);
+    if (same) {
+      draft.metadata.resourceVersion = same.metadata.resourceVersion;
+      notice(`O perfil ${draft.metadata.name} já existe. Salvar substitui o conteúdo dele e o deixa em simulação.`);
+    }
+    return viewEditor(draft);
+  }
   if (name) {
     const p = state.profiles.find((x) => x.metadata.name === name);
     return p ? viewEditor(p) : notFound(name, 'profiles');

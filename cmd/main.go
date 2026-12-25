@@ -53,6 +53,7 @@ import (
 	"github.com/luizfao/netpol-operator/internal/audit"
 	"github.com/luizfao/netpol-operator/internal/cluster"
 	"github.com/luizfao/netpol-operator/internal/controller"
+	"github.com/luizfao/netpol-operator/internal/discovery"
 	"github.com/luizfao/netpol-operator/internal/nettest"
 	"github.com/luizfao/netpol-operator/internal/ui"
 	// +kubebuilder:scaffold:imports
@@ -89,6 +90,7 @@ func main() {
 	var uiAddr string
 	var uiNoAuth bool
 	var dataDir string
+	var flowsAddr, flowsCertDir, flowsTokenFile string
 	var auditRetention int
 	var policyTests bool
 	var tlsOpts []func(*tls.Config)
@@ -115,9 +117,15 @@ func main() {
 	flag.BoolVar(&uiNoAuth, "ui-insecure-no-auth", false,
 		"Desliga a autenticação da interface. Só para desenvolvimento; não use em um cluster.")
 	flag.StringVar(&dataDir, "data-dir", "",
-		"Diretório de um volume para dados que devem sobreviver a reinícios, como a auditoria. Vazio guarda em memória.")
+		"Diretório de um volume para dados que devem sobreviver a reinícios, como a auditoria e as coletas. "+
+			"Vazio guarda em memória.")
 	flag.IntVar(&auditRetention, "audit-retention-days", 365,
 		"Dias que a auditoria fica no volume. 0 guarda para sempre.")
+	flag.StringVar(&flowsAddr, "discovery-bind-address", "0",
+		"Endereço que recebe os fluxos do Network Observability (OTLP por HTTPS), por exemplo :4318. "+
+			"0 desliga a descoberta de tráfego.")
+	flag.StringVar(&flowsCertDir, "discovery-cert-dir", "", "Diretório com tls.crt e tls.key do receptor de fluxos.")
+	flag.StringVar(&flowsTokenFile, "discovery-token-file", "", "Arquivo com o token exigido de quem envia fluxos.")
 	flag.BoolVar(&policyTests, "enable-policy-tests", false,
 		"Liga os testes de NetworkPolicy (NetworkPolicyTest). Exige as permissões de config/tests.")
 	opts := zap.Options{} // JSON, para coletores de log; --zap-devel volta ao formato de leitura
@@ -265,6 +273,16 @@ func main() {
 	}
 	// +kubebuilder:scaffold:builder
 
+	var traffic *discovery.Manager
+	if flowsAddr != "0" {
+		traffic, err = addDiscovery(mgr, discover, dataDir, &discovery.Receiver{
+			Addr: flowsAddr, CertDir: flowsCertDir, TokenFile: flowsTokenFile})
+		if err != nil {
+			setupLog.Error(err, "unable to set up traffic discovery")
+			os.Exit(1)
+		}
+	}
+
 	if uiAddr != "0" {
 		auth, err := uiAuthorizer(mgr, uiAddr, uiNoAuth)
 		if err != nil {
@@ -274,7 +292,7 @@ func main() {
 		if err := mgr.Add(&ui.Server{
 			Addr: uiAddr, Client: mgr.GetClient(), Auth: auth,
 			OperatorNamespace: operatorNamespace, Discover: discover, Audit: auditStore,
-			PolicyTests: policyTests,
+			PolicyTests: policyTests, Traffic: traffic,
 		}); err != nil {
 			setupLog.Error(err, "unable to add the web interface to manager")
 			os.Exit(1)
@@ -315,6 +333,23 @@ func main() {
 		setupLog.Error(err, "problem running manager")
 		os.Exit(1)
 	}
+}
+
+func addDiscovery(mgr ctrl.Manager, discover func(context.Context) (*cluster.Facts, error), dataDir string,
+	receiver *discovery.Receiver) (*discovery.Manager, error) {
+	m := &discovery.Manager{
+		Pods: mgr.GetAPIReader(), Reader: mgr.GetClient(), Resolver: net.DefaultResolver, Discover: discover}
+	if dataDir != "" {
+		m.Dir = filepath.Join(dataDir, "discovery")
+	}
+	if err := m.Load(ctrl.LoggerInto(context.Background(), setupLog)); err != nil {
+		return nil, err
+	}
+	receiver.Ingest = m.Ingest
+	if err := mgr.Add(m); err != nil {
+		return nil, err
+	}
+	return m, mgr.Add(receiver)
 }
 
 // auditInterval é o tempo entre comparações do cluster com a auditoria.

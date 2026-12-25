@@ -1,0 +1,12 @@
+# Descoberta de tráfego: recebe os fluxos do Network Observability. Ver docs/descoberta.md.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+- service.yaml
+- network_policy.yaml
+- pod_reader_role.yaml
+patches:
+- target:
+    kind: Deployment
+    name: netpol-operator-controller-manager
+  path: deployment_patch.yaml

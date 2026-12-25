@@ -226,7 +226,8 @@ deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in
 	cd config/manager && $(KUSTOMIZE) edit set image controller=${IMG}
 	$(KUSTOMIZE) build config/default | $(KUBECTL) apply -f -
 
-# OVERLAY=config/openshift-storage guarda a auditoria em um volume.
+# OVERLAY=config/openshift-storage guarda a auditoria em um volume. Com deploy-openshift-discovery,
+# use OVERLAY=config/openshift-discovery-storage.
 OVERLAY ?= config/openshift
 
 .PHONY: deploy-openshift
@@ -237,6 +238,17 @@ deploy-openshift: manifests kustomize ## Install operator, web UI and NetworkPol
 		openssl rand -hex 16 | tr -d '\n' | \
 		$(KUBECTL) -n $(OPERATOR_NAMESPACE) create secret generic netpol-operator-ui-cookie --from-file=cookie=/dev/stdin
 	$(KUSTOMIZE) build $(OVERLAY) | $(KUBECTL) apply -f -
+
+.PHONY: deploy-openshift-discovery
+deploy-openshift-discovery: OVERLAY = config/openshift-discovery
+deploy-openshift-discovery: discovery-token deploy-openshift ## Same as deploy-openshift, plus traffic discovery (needs Network Observability).
+
+.PHONY: discovery-token
+discovery-token:
+	$(KUBECTL) create namespace $(OPERATOR_NAMESPACE) --dry-run=client -o yaml | $(KUBECTL) apply -f -
+	@$(KUBECTL) -n $(OPERATOR_NAMESPACE) get secret netpol-operator-flows-token >/dev/null 2>&1 || \
+		openssl rand -hex 32 | tr -d '\n' | \
+		$(KUBECTL) -n $(OPERATOR_NAMESPACE) create secret generic netpol-operator-flows-token --from-file=token=/dev/stdin
 
 .PHONY: undeploy
 undeploy: kustomize ## Undeploy controller from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
