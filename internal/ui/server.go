@@ -27,6 +27,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/luizfao/netpol-operator/api/v1alpha1"
+	"github.com/luizfao/netpol-operator/internal/audit"
 	"github.com/luizfao/netpol-operator/internal/cluster"
 	"github.com/luizfao/netpol-operator/internal/discovery"
 	"github.com/luizfao/netpol-operator/internal/profile"
@@ -48,10 +49,12 @@ type Server struct {
 	Discover          func(context.Context) (*cluster.Facts, error)
 	// Traffic guarda as coletas de tráfego; nil desliga a descoberta.
 	Traffic *discovery.Manager
-	// OnTraffic é avisado de cada ação na descoberta, inclusive das recusadas (err diz por quê).
-	OnTraffic func(ctx context.Context, u *authnv1.UserInfo, action, namespace string, err error)
 	// PolicyTests publica as rotas de teste. Fica desligado quando o operador não as executa.
 	PolicyTests bool
+	// Audit guarda as ações da interface e as mostra a quem tem acesso à auditoria.
+	Audit *audit.Store
+
+	denied deniedLog
 }
 
 // NeedLeaderElection deixa a interface disponível em todas as réplicas.
@@ -99,6 +102,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("DELETE /api/profiles/{name}", s.api(s.deleteProfile))
 	mux.Handle("POST /api/profiles/{name}/namespaces", s.api(s.assign))
 	mux.Handle("POST /api/preview", s.api(s.preview))
+	mux.Handle("GET /api/audit", s.api(s.listAudit))
+	mux.HandleFunc("GET /api/audit/export", s.exportAudit)
 	mux.Handle("POST /api/yaml/render", s.api(renderYAML))
 	mux.Handle("POST /api/yaml/parse", s.api(parseYAML))
 	if s.Traffic != nil {
@@ -141,28 +146,36 @@ func (s *Server) api(fn apiFunc) http.Handler {
 				return nil, &httpError{http.StatusUnauthorized, "sessão ausente ou expirada; entre novamente"}
 			}
 			r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-			return fn(r, u)
+			res, err := fn(r, u)
+			s.recordDenied(r, u, err)
+			return res, err
 		}()
-		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if err != nil {
-			// O detalhe de uma falha interna, como endereços do cluster, vai só para o log.
-			code, msg := http.StatusInternalServerError, "falha interna; o motivo está no log do operador"
-			var he *httpError
-			var st apierrors.APIStatus
-			switch {
-			case errors.As(err, &he):
-				code, msg = he.code, he.msg
-			case errors.As(err, &st) && st.Status().Code >= 400 && st.Status().Code < 500:
-				code, msg = int(st.Status().Code), err.Error()
-			}
-			if code >= 500 {
-				logf.FromContext(r.Context()).WithName("ui").Error(err, "falha na requisição", "rota", r.URL.Path)
-			}
-			w.WriteHeader(code)
-			res = map[string]string{"error": msg}
+			writeError(w, r, err)
+			return
 		}
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		_ = json.NewEncoder(w).Encode(res)
 	})
+}
+
+func writeError(w http.ResponseWriter, r *http.Request, err error) {
+	// O detalhe de uma falha interna, como endereços do cluster, vai só para o log.
+	code, msg := http.StatusInternalServerError, "falha interna; o motivo está no log do operador"
+	var he *httpError
+	var st apierrors.APIStatus
+	switch {
+	case errors.As(err, &he):
+		code, msg = he.code, he.msg
+	case errors.As(err, &st) && st.Status().Code >= 400 && st.Status().Code < 500:
+		code, msg = int(st.Status().Code), err.Error()
+	}
+	if code >= 500 {
+		logf.FromContext(r.Context()).WithName("ui").Error(err, "falha na requisição", "rota", r.URL.Path)
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(code)
+	_ = json.NewEncoder(w).Encode(map[string]string{"error": msg})
 }
 
 const profileResource = "networkpolicyprofiles"
@@ -192,7 +205,12 @@ func (s *Server) me(r *http.Request, u *authnv1.UserInfo) (any, error) {
 		}
 		admin = admin && ok
 	}
-	return map[string]any{"user": u.Username, "admin": admin, "policyTests": s.PolicyTests, "discovery": s.Traffic != nil}, nil
+	auditor, err := s.canAudit(r.Context(), u)
+	if err != nil {
+		return nil, err
+	}
+	return map[string]any{"user": u.Username, "admin": admin, "audit": auditor,
+		"policyTests": s.PolicyTests, "discovery": s.Traffic != nil}, nil
 }
 
 // PolicyView é uma NetworkPolicy existente, de qualquer origem.
@@ -321,7 +339,11 @@ func (s *Server) saveProfile(r *http.Request, u *authnv1.UserInfo) (any, error) 
 	}
 	obj := &v1alpha1.NetworkPolicyProfile{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: in.Spec}
 	if create {
-		if err := s.Client.Create(ctx, obj, dry...); err != nil {
+		err := s.Client.Create(ctx, obj, dry...)
+		if dry == nil {
+			s.recordChange(r, u, nil, obj, err)
+		}
+		if err != nil {
 			return nil, err
 		}
 		return obj, nil
@@ -329,8 +351,13 @@ func (s *Server) saveProfile(r *http.Request, u *authnv1.UserInfo) (any, error) 
 	if err := s.Client.Get(ctx, client.ObjectKey{Name: name}, obj); err != nil {
 		return nil, err
 	}
+	before := obj.DeepCopy()
 	obj.Spec, obj.ResourceVersion = in.Spec, in.ResourceVersion // recusa se alguém editou no meio
-	if err := s.Client.Update(ctx, obj, dryUpdate...); err != nil {
+	err = s.Client.Update(ctx, obj, dryUpdate...)
+	if dryUpdate == nil {
+		s.recordChange(r, u, before, obj, err)
+	}
+	if err != nil {
 		return nil, err
 	}
 	return obj, nil
@@ -390,7 +417,13 @@ func (s *Server) deleteProfile(r *http.Request, u *authnv1.UserInfo) (any, error
 	if err := s.require(r.Context(), u, "delete", v1alpha1.GroupVersion.Group, profileResource, name); err != nil {
 		return nil, err
 	}
-	return map[string]bool{"ok": true}, s.Client.Delete(r.Context(), &v1alpha1.NetworkPolicyProfile{ObjectMeta: metav1.ObjectMeta{Name: name}})
+	var p v1alpha1.NetworkPolicyProfile
+	if err := s.Client.Get(r.Context(), client.ObjectKey{Name: name}, &p); err != nil {
+		return nil, err
+	}
+	err := s.Client.Delete(r.Context(), &p)
+	s.recordChange(r, u, &p, nil, err)
+	return map[string]bool{"ok": true}, err
 }
 
 // assign inclui ou retira namespaces da lista do perfil. Os namespaces não são alterados.
@@ -408,11 +441,14 @@ func (s *Server) assign(r *http.Request, u *authnv1.UserInfo) (any, error) {
 	if err := decode(r.Body, &in); err != nil {
 		return nil, err
 	}
-	return map[string]bool{"ok": true}, retry.RetryOnConflict(retry.DefaultRetry, func() error {
-		var p v1alpha1.NetworkPolicyProfile
-		if err := s.Client.Get(ctx, client.ObjectKey{Name: name}, &p); err != nil {
+	var before, p *v1alpha1.NetworkPolicyProfile
+	tried := false
+	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		p, tried = &v1alpha1.NetworkPolicyProfile{}, false
+		if err := s.Client.Get(ctx, client.ObjectKey{Name: name}, p); err != nil {
 			return err
 		}
+		before = p.DeepCopy()
 		for _, n := range in.Remove {
 			drop := func(v string) bool { return v == n }
 			p.Spec.Namespaces = slices.DeleteFunc(p.Spec.Namespaces, drop)
@@ -422,7 +458,7 @@ func (s *Server) assign(r *http.Request, u *authnv1.UserInfo) (any, error) {
 				return err
 			}
 			ns.Name = n
-			switch profile.Matches(&p, &ns) {
+			switch profile.Matches(p, &ns) {
 			case profile.ByPattern:
 				return &httpError{http.StatusConflict, n + " é escolhido por um padrão com * do perfil; edite a lista de namespaces dele"}
 			case profile.ByAnnotation:
@@ -433,12 +469,17 @@ func (s *Server) assign(r *http.Request, u *authnv1.UserInfo) (any, error) {
 			if !slices.Contains(p.Spec.Namespaces, n) {
 				p.Spec.Namespaces = append(p.Spec.Namespaces, n)
 			}
-			if in.AllowSystem && profile.IsSystem(n, s.OperatorNamespace) && !profile.SystemAllowed(&p, n) {
+			if in.AllowSystem && profile.IsSystem(n, s.OperatorNamespace) && !profile.SystemAllowed(p, n) {
 				p.Spec.AllowedSystemNamespaces = append(p.Spec.AllowedSystemNamespaces, n)
 			}
 		}
-		return s.Client.Update(ctx, &p)
+		tried = true
+		return s.Client.Update(ctx, p)
 	})
+	if tried {
+		s.recordChange(r, u, before, p, err)
+	}
+	return map[string]bool{"ok": true}, err
 }
 
 func renderYAML(r *http.Request, _ *authnv1.UserInfo) (any, error) {

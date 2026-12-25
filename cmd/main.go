@@ -25,6 +25,10 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"time"
+
+	authnv1 "k8s.io/api/authentication/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
@@ -46,6 +50,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/webhook"
 
 	netpolv1alpha1 "github.com/luizfao/netpol-operator/api/v1alpha1"
+	"github.com/luizfao/netpol-operator/internal/audit"
 	"github.com/luizfao/netpol-operator/internal/cluster"
 	"github.com/luizfao/netpol-operator/internal/controller"
 	"github.com/luizfao/netpol-operator/internal/discovery"
@@ -86,6 +91,7 @@ func main() {
 	var uiNoAuth bool
 	var dataDir string
 	var flowsAddr, flowsCertDir, flowsTokenFile string
+	var auditRetention int
 	var policyTests bool
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
@@ -111,7 +117,10 @@ func main() {
 	flag.BoolVar(&uiNoAuth, "ui-insecure-no-auth", false,
 		"Desliga a autenticação da interface. Só para desenvolvimento; não use em um cluster.")
 	flag.StringVar(&dataDir, "data-dir", "",
-		"Diretório para dados persistentes, em um volume. Vazio mantém os dados só em memória.")
+		"Diretório de um volume para dados que devem sobreviver a reinícios, como a auditoria e as coletas. "+
+			"Vazio guarda em memória.")
+	flag.IntVar(&auditRetention, "audit-retention-days", 365,
+		"Dias que a auditoria fica no volume. 0 guarda para sempre.")
 	flag.StringVar(&flowsAddr, "discovery-bind-address", "0",
 		"Endereço que recebe os fluxos do Network Observability (OTLP por HTTPS), por exemplo :4318. "+
 			"0 desliga a descoberta de tráfego.")
@@ -238,6 +247,12 @@ func main() {
 		os.Exit(1)
 	}
 
+	auditStore, err := setupAudit(mgr, dataDir, auditRetention, webhookCertPath != "")
+	if err != nil {
+		setupLog.Error(err, "unable to set up the audit log")
+		os.Exit(1)
+	}
+
 	operatorNamespace := os.Getenv("POD_NAMESPACE")
 	discover := cluster.Discoverer{Reader: mgr.GetAPIReader(), Resolver: net.DefaultResolver}.Discover
 	if err := (&controller.NetworkPolicyProfileReconciler{
@@ -245,6 +260,7 @@ func main() {
 		Scheme:            mgr.GetScheme(),
 		OperatorNamespace: operatorNamespace,
 		Discover:          discover,
+		Audit:             auditStore,
 	}).SetupWithManager(mgr); err != nil {
 		setupLog.Error(err, "unable to create controller", "controller", "NetworkPolicyProfile")
 		os.Exit(1)
@@ -275,7 +291,8 @@ func main() {
 		}
 		if err := mgr.Add(&ui.Server{
 			Addr: uiAddr, Client: mgr.GetClient(), Auth: auth,
-			OperatorNamespace: operatorNamespace, Discover: discover, PolicyTests: policyTests, Traffic: traffic,
+			OperatorNamespace: operatorNamespace, Discover: discover, Audit: auditStore,
+			PolicyTests: policyTests, Traffic: traffic,
 		}); err != nil {
 			setupLog.Error(err, "unable to add the web interface to manager")
 			os.Exit(1)
@@ -308,7 +325,11 @@ func main() {
 	}
 
 	setupLog.Info("starting manager")
-	if err := mgr.Start(ctrl.SetupSignalHandler()); err != nil {
+	err = mgr.Start(ctrl.SetupSignalHandler())
+	if closeErr := auditStore.Close(); closeErr != nil {
+		setupLog.Error(closeErr, "problem closing the audit log")
+	}
+	if err != nil {
 		setupLog.Error(err, "problem running manager")
 		os.Exit(1)
 	}
@@ -329,6 +350,41 @@ func addDiscovery(mgr ctrl.Manager, discover func(context.Context) (*cluster.Fac
 		return nil, err
 	}
 	return m, mgr.Add(receiver)
+}
+
+// auditInterval é o tempo entre comparações do cluster com a auditoria.
+const auditInterval = 10 * time.Second
+
+// setupAudit abre a auditoria e liga as duas fontes externas: o webhook, que sabe quem pediu,
+// e a comparação periódica, que encontra o que o webhook não viu. A saída padrão recebe só
+// eventos de auditoria; os logs do operador vão para a saída de erros.
+func setupAudit(mgr ctrl.Manager, dataDir string, retentionDays int, withWebhook bool) (*audit.Store, error) {
+	if retentionDays < 0 {
+		return nil, fmt.Errorf("--audit-retention-days não pode ser negativo")
+	}
+	dir := ""
+	if dataDir != "" {
+		dir = filepath.Join(dataDir, "audit")
+	}
+	store, err := audit.Open(dir, os.Stdout, time.Duration(retentionDays)*24*time.Hour)
+	if err != nil {
+		return nil, err
+	}
+	if withWebhook {
+		cs, err := kubernetes.NewForConfig(mgr.GetConfig())
+		if err != nil {
+			return nil, err
+		}
+		self, err := cs.AuthenticationV1().SelfSubjectReviews().Create(
+			context.Background(), &authnv1.SelfSubjectReview{}, metav1.CreateOptions{})
+		if err != nil {
+			return nil, fmt.Errorf("descobrindo a conta do operador: %w", err)
+		}
+		mgr.GetWebhookServer().Register(audit.WebhookPath, &webhook.Admission{
+			Handler: &audit.Webhook{Recorder: store, Self: self.Status.UserInfo.Username}})
+	}
+	return store, mgr.Add(&audit.Watcher{
+		Store: store, Client: mgr.GetClient(), Live: mgr.GetAPIReader(), Interval: auditInterval})
 }
 
 // setupPolicyTests usa nos pods de teste a mesma imagem em que o operador está rodando.

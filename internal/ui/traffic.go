@@ -2,6 +2,7 @@ package ui
 
 import (
 	"errors"
+	"fmt"
 	"net/http"
 	"slices"
 	"strconv"
@@ -14,6 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/luizfao/netpol-operator/api/v1alpha1"
+	"github.com/luizfao/netpol-operator/internal/audit"
 	"github.com/luizfao/netpol-operator/internal/discovery"
 	"github.com/luizfao/netpol-operator/internal/profile"
 )
@@ -22,38 +24,42 @@ func (s *Server) trafficRoutes(mux *http.ServeMux) {
 	mux.Handle("GET /api/discovery", s.api(s.listTraffic))
 	mux.Handle("GET /api/discovery/{namespace}", s.traffic("", s.getTraffic))
 	mux.Handle("POST /api/discovery/{namespace}/start", s.traffic("start", s.startTraffic))
-	mux.Handle("POST /api/discovery/{namespace}/stop", s.traffic("stop", func(_ *http.Request, _ *authnv1.UserInfo, ns string) (any, error) {
-		return map[string]bool{"ok": true}, s.Traffic.Stop(ns)
+	mux.Handle("POST /api/discovery/{namespace}/stop", s.traffic("stop", func(_ *http.Request, _ *authnv1.UserInfo, ns string) (any, string, error) {
+		return map[string]bool{"ok": true}, "", s.Traffic.Stop(ns)
 	}))
-	mux.Handle("DELETE /api/discovery/{namespace}", s.traffic("delete", func(_ *http.Request, _ *authnv1.UserInfo, ns string) (any, error) {
-		return map[string]bool{"ok": true}, s.Traffic.Delete(ns)
+	mux.Handle("DELETE /api/discovery/{namespace}", s.traffic("delete", func(_ *http.Request, _ *authnv1.UserInfo, ns string) (any, string, error) {
+		return map[string]bool{"ok": true}, "", s.Traffic.Delete(ns)
 	}))
 	mux.Handle("POST /api/discovery/{namespace}/export", s.traffic("export", s.exportTraffic))
 }
 
-// traffic autoriza e registra uma ação sobre a coleta de um namespace. action vazia é uma
-// leitura, que a tela repete a cada poucos segundos e não é registrada.
-func (s *Server) traffic(action string, fn func(*http.Request, *authnv1.UserInfo, string) (any, error)) http.Handler {
+// traffic autoriza uma ação sobre a coleta de um namespace e a registra na auditoria, com note
+// como detalhe. action vazia é uma leitura, que a tela repete a cada poucos segundos e não é
+// registrada.
+func (s *Server) traffic(action string, fn func(*http.Request, *authnv1.UserInfo, string) (res any, note string, err error)) http.Handler {
 	return s.api(func(r *http.Request, u *authnv1.UserInfo) (any, error) {
 		ns := r.PathValue("namespace")
-		res, err := func() (any, error) {
-			ok, err := s.managesNetwork(r, u, ns)
-			if err != nil {
-				return nil, err
-			}
-			if !ok {
-				return nil, &httpError{http.StatusForbidden, "seu usuário não gerencia as NetworkPolicies de " + ns}
-			}
-			return fn(r, u, ns)
-		}()
+		ok, err := s.managesNetwork(r, u, ns)
+		if err != nil {
+			return nil, err
+		}
+		if !ok { // s.api registra as recusas
+			return nil, &httpError{http.StatusForbidden, "seu usuário não gerencia as NetworkPolicies de " + ns}
+		}
+		res, note, err := fn(r, u, ns)
 		switch {
 		case errors.Is(err, discovery.ErrNotFound):
 			err = &httpError{http.StatusNotFound, err.Error()}
 		case errors.Is(err, discovery.ErrInvalid):
 			err = &httpError{http.StatusUnprocessableEntity, err.Error()}
 		}
-		if action != "" && s.OnTraffic != nil {
-			s.OnTraffic(r.Context(), u, action, ns, err)
+		if action != "" && s.Audit != nil {
+			e := audit.Event{Source: audit.SourceUI, Action: "discovery." + action, Result: audit.ResultSuccess,
+				Actor: actor(r, u), Object: audit.Object{Kind: "Namespace", Name: ns}, Message: note}
+			if err != nil {
+				e.Result, e.Message = audit.ResultError, err.Error()
+			}
+			s.Audit.Record(r.Context(), e)
 		}
 		return res, err
 	})
@@ -113,74 +119,80 @@ func (s *Server) lastFlow() *time.Time {
 }
 
 // getTraffic devolve "view" só se algo mudou desde a revisão que a tela já tem.
-func (s *Server) getTraffic(r *http.Request, _ *authnv1.UserInfo, ns string) (any, error) {
+func (s *Server) getTraffic(r *http.Request, _ *authnv1.UserInfo, ns string) (any, string, error) {
 	have, _ := strconv.ParseInt(r.URL.Query().Get("rev"), 10, 64)
 	c, rev, err := s.Traffic.Snapshot(ns, have)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	// A revisão vai como texto: não cabe com exatidão em um número do JavaScript.
 	out := map[string]any{"rev": strconv.FormatInt(rev, 10), "lastFlow": s.lastFlow()}
 	if c != nil {
 		out["view"] = c.View(s.Traffic.Facts())
 	}
-	return out, nil
+	return out, "", nil
 }
 
-func (s *Server) startTraffic(r *http.Request, u *authnv1.UserInfo, ns string) (any, error) {
+func (s *Server) startTraffic(r *http.Request, u *authnv1.UserInfo, ns string) (any, string, error) {
 	var in struct {
 		Minutes int64 `json:"minutes"`
 		// Reset descarta a coleta anterior em vez de continuar dela.
 		Reset bool `json:"reset"`
 	}
 	if err := decode(r.Body, &in); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if in.Minutes < 1 || in.Minutes > int64(discovery.MaxDuration/time.Minute) {
-		return nil, &httpError{http.StatusUnprocessableEntity, "a coleta deve durar de 5 minutos a 30 dias"}
+		return nil, "", &httpError{http.StatusUnprocessableEntity, "a coleta deve durar de 5 minutos a 30 dias"}
 	}
 	if err := s.Client.Get(r.Context(), client.ObjectKey{Name: ns}, &corev1.Namespace{}); err != nil {
-		return nil, err
+		return nil, "", err
 	}
-	return map[string]bool{"ok": true}, s.Traffic.Begin(ns, u.Username, time.Duration(in.Minutes)*time.Minute, in.Reset)
+	d := time.Duration(in.Minutes) * time.Minute
+	note := "por " + d.String()
+	if in.Reset {
+		note += ", descartando a coleta anterior"
+	}
+	return map[string]bool{"ok": true}, note, s.Traffic.Begin(ns, u.Username, d, in.Reset)
 }
 
 // exportTraffic só gera: nada é gravado no cluster. O administrador salva o perfil pelo
 // editor; quem gerencia um namespace aplica o YAML com a própria conta.
-func (s *Server) exportTraffic(r *http.Request, _ *authnv1.UserInfo, ns string) (any, error) {
+func (s *Server) exportTraffic(r *http.Request, _ *authnv1.UserInfo, ns string) (any, string, error) {
 	var in struct {
 		IDs []string `json:"ids"`
 	}
 	if err := decode(r.Body, &in); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	c, _, err := s.Traffic.Snapshot(ns, -1)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	facts, err := s.Discover(r.Context())
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	p, notes, err := c.Profile(facts, in.IDs)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	policies, err := profile.Render(p, facts)
 	if err != nil {
-		return nil, &httpError{http.StatusUnprocessableEntity, err.Error()}
+		return nil, "", &httpError{http.StatusUnprocessableEntity, err.Error()}
 	}
 	docs := make([]string, 0, len(policies))
 	for _, np := range policies {
 		// Sem os labels do operador: com eles, ele trataria a policy como sua e a removeria.
 		doc, err := policyYAML(np, map[string]any{"name": np.Name, "namespace": ns})
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		docs = append(docs, doc)
 	}
 	if notes == nil {
 		notes = []string{}
 	}
-	return map[string]any{"profile": p, "notes": notes, "yaml": strings.Join(docs, "---\n")}, nil
+	return map[string]any{"profile": p, "notes": notes, "yaml": strings.Join(docs, "---\n")},
+		fmt.Sprintf("%d conexões escolhidas", len(in.IDs)), nil
 }

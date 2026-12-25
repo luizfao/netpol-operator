@@ -1,0 +1,12 @@
+# Volume opcional para dados que devem sobreviver a reinícios. Usado por config/openshift-storage.
+apiVersion: kustomize.config.k8s.io/v1alpha1
+kind: Component
+resources:
+- pvc.yaml
+patches:
+- target:
+    kind: Deployment
+    name: netpol-operator-controller-manager
+  path: args_patch.yaml
+# Depois do anterior, porque muda a ordem dos containers.
+- path: deployment_patch.yaml

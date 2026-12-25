@@ -226,6 +226,10 @@ deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in
 	cd config/manager && $(KUSTOMIZE) edit set image controller=${IMG}
 	$(KUSTOMIZE) build config/default | $(KUBECTL) apply -f -
 
+# OVERLAY=config/openshift-storage guarda a auditoria em um volume. Com deploy-openshift-discovery,
+# use OVERLAY=config/openshift-discovery-storage.
+OVERLAY ?= config/openshift
+
 .PHONY: deploy-openshift
 deploy-openshift: manifests kustomize ## Install operator, web UI and NetworkPolicy guard on the current OpenShift context.
 	cd config/manager && $(KUSTOMIZE) edit set image controller=${IMG}
@@ -233,13 +237,10 @@ deploy-openshift: manifests kustomize ## Install operator, web UI and NetworkPol
 	@$(KUBECTL) -n $(OPERATOR_NAMESPACE) get secret netpol-operator-ui-cookie >/dev/null 2>&1 || \
 		openssl rand -hex 16 | tr -d '\n' | \
 		$(KUBECTL) -n $(OPERATOR_NAMESPACE) create secret generic netpol-operator-ui-cookie --from-file=cookie=/dev/stdin
-	$(KUSTOMIZE) build config/$(OPENSHIFT_OVERLAY) | $(KUBECTL) apply -f -
-
-# Diretório de config/ que deploy-openshift aplica.
-OPENSHIFT_OVERLAY ?= openshift
+	$(KUSTOMIZE) build $(OVERLAY) | $(KUBECTL) apply -f -
 
 .PHONY: deploy-openshift-discovery
-deploy-openshift-discovery: OPENSHIFT_OVERLAY = openshift-discovery
+deploy-openshift-discovery: OVERLAY = config/openshift-discovery
 deploy-openshift-discovery: discovery-token deploy-openshift ## Same as deploy-openshift, plus traffic discovery (needs Network Observability).
 
 .PHONY: discovery-token

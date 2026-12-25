@@ -1,0 +1,16 @@
+apiVersion: v1
+kind: Service
+metadata:
+  name: netpol-operator-audit
+  namespace: netpol-operator-system
+  annotations:
+    # O OpenShift emite o certificado e o grava neste Secret.
+    service.beta.openshift.io/serving-cert-secret-name: netpol-operator-audit-tls
+spec:
+  selector:
+    control-plane: controller-manager
+    app.kubernetes.io/name: netpol-operator
+  ports:
+  - name: webhook
+    port: 443
+    targetPort: 9443

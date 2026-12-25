@@ -1,0 +1,6 @@
+# config/openshift-discovery com um volume para a auditoria e as coletas. Instale com
+# make deploy-openshift-discovery OVERLAY=config/openshift-discovery-storage
+resources:
+- ../openshift-discovery
+components:
+- ../storage

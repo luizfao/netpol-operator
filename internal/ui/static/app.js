@@ -4,6 +4,7 @@ import {
   label, labels, leave, link, menu, notice, page, resource, run, search, table, tabs, toolbar, yamlView,
 } from './ui.js';
 import * as discovery from './discovery.js';
+import * as audit from './audit.js';
 import * as tests from './tests.js';
 
 const state = { me: null, cluster: null, profiles: [], policies: [], selected: new Set(), edit: null, draft: null };
@@ -112,6 +113,7 @@ const SCREENS = {
   tests: { group: 'Políticas de rede', title: 'Testes', show: () => admin() && state.me.policyTests, load: tests.load, view: tests.view },
   cluster: { group: 'Rede do cluster', title: 'Endereços e Services', show: admin, load: loadAdmin, view: viewCluster },
   discovery: { group: 'Rede do cluster', title: 'Descoberta de tráfego', show: () => state.me.discovery, load: discovery.load, view: (ns) => discovery.view(admin() && openDraft, ns) },
+  audit: { group: 'Segurança', title: 'Auditoria', show: () => state.me.audit, load: audit.load, view: audit.view },
 };
 
 const route = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);

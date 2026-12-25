@@ -5,15 +5,14 @@ import (
 	"encoding/json"
 	"net/http/httptest"
 	"net/netip"
-	"slices"
 	"strings"
 	"testing"
 
-	authnv1 "k8s.io/api/authentication/v1"
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
+	"github.com/luizfao/netpol-operator/internal/audit"
 	"github.com/luizfao/netpol-operator/internal/discovery"
 )
 
@@ -40,16 +39,8 @@ func TestTrafficPermissions(t *testing.T) {
 		t.Errorf("descoberta desligada: %d", code)
 	}
 
-	var actions []string
 	d := &discovery.Manager{Pods: c, Reader: c}
 	s.Traffic = d
-	s.OnTraffic = func(_ context.Context, u *authnv1.UserInfo, action, ns string, err error) {
-		result := "ok"
-		if err != nil {
-			result = "recusada"
-		}
-		actions = append(actions, strings.Join([]string{u.Username, action, ns, result}, " "))
-	}
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 
@@ -75,8 +66,17 @@ func TestTrafficPermissions(t *testing.T) {
 			t.Errorf("%s %s %s: %d, esperava %d (%s)", tc.token, tc.method, tc.path, code, tc.code, body)
 		}
 	}
-	if !slices.Contains(actions, "joao start loja ok") || !slices.Contains(actions, "joao delete financeiro recusada") {
-		t.Errorf("ações registradas: %v", actions)
+	events, err := s.Audit.Query(audit.Filter{}, 100)
+	must(t, err)
+	seen := map[string]string{}
+	for _, e := range events {
+		seen[strings.Join([]string{e.Actor.User, e.Action, e.Object.Kind, e.Object.Name, e.Result}, " ")] = e.Message
+	}
+	if seen["joao discovery.start Namespace loja success"] != "por 1h0m0s" {
+		t.Errorf("o início da coleta não foi auditado: %q", seen)
+	}
+	if _, ok := seen["joao request Namespace financeiro denied"]; !ok {
+		t.Errorf("a recusa não foi auditada: %q", seen)
 	}
 
 	_, body := call(t, srv, "user-token", "GET", "discovery", "")
