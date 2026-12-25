@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -360,5 +361,39 @@ func TestYAMLRoundTrip(t *testing.T) {
 	}
 	if code, _ := call(t, srv, "", "POST", "yaml/parse", `{"yaml":"kind: Pod"}`); code != 400 {
 		t.Fatalf("aceitou outro tipo: %d", code)
+	}
+}
+
+// Os arquivos citados na página existem, e só os que têm versão no endereço ficam em cache.
+func TestStatic(t *testing.T) {
+	srv := httptest.NewServer((&Server{}).Handler())
+	defer srv.Close()
+	get := func(path string) (*http.Response, string) {
+		res, err := http.Get(srv.URL + "/" + path)
+		must(t, err)
+		defer func() { _ = res.Body.Close() }()
+		body, err := io.ReadAll(res.Body)
+		must(t, err)
+		if res.StatusCode != http.StatusOK {
+			t.Errorf("%s: %d", path, res.StatusCode)
+		}
+		return res, string(body)
+	}
+	_, index := get("")
+	refs := regexp.MustCompile(`<(?:link|script|img)[^>]+(?:href|src)="([^"]+)"`).FindAllStringSubmatch(index, -1)
+	if len(refs) < 5 {
+		t.Fatalf("arquivos na página: %v", refs)
+	}
+	for _, m := range refs {
+		res, body := get(m[1])
+		vendor := strings.HasPrefix(m[1], "vendor/")
+		if cached := strings.Contains(res.Header.Get("Cache-Control"), "immutable"); cached != vendor {
+			t.Errorf("%s: Cache-Control %q", m[1], res.Header.Get("Cache-Control"))
+		}
+		if strings.HasSuffix(m[1], ".css") {
+			for _, f := range regexp.MustCompile(`url\("([^"]+)"\)`).FindAllStringSubmatch(body, -1) {
+				get(m[1][:strings.LastIndex(m[1], "/")+1] + f[1])
+			}
+		}
 	}
 }
