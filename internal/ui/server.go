@@ -392,8 +392,8 @@ func (s *Server) assign(r *http.Request, u *authnv1.UserInfo) (any, error) {
 			}
 			ns.Name = n
 			switch profile.Matches(&p, &ns) {
-			case profile.ByPrefix:
-				return &httpError{http.StatusConflict, n + " é escolhido por um prefixo do perfil; edite a lista de namespaces dele"}
+			case profile.ByPattern:
+				return &httpError{http.StatusConflict, n + " é escolhido por um padrão com * do perfil; edite a lista de namespaces dele"}
 			case profile.ByAnnotation:
 				return &httpError{http.StatusConflict, n + " é escolhido pela anotação do namespace; retire-a de lá"}
 			}

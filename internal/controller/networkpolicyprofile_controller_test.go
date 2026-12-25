@@ -136,10 +136,10 @@ var _ = Describe("NetworkPolicyProfile", func() {
 		newNamespace(id+"-futuro", false)
 		Eventually(names(id+"-futuro"), wait, tick).Should(HaveLen(1))
 
-		mutate(func(p *v1alpha1.NetworkPolicyProfile) { p.Spec.Namespaces = []string{id + "-o*", "openshift-*"} })
+		mutate(func(p *v1alpha1.NetworkPolicyProfile) { p.Spec.Namespaces = []string{id + "-o*ro", "*-" + id} })
 		Eventually(names(id+"-outro"), wait, tick).Should(HaveLen(1))
 		Eventually(names(id+"-web"), wait, tick).Should(BeEmpty())
-		Expect(names("openshift-" + id)()).To(BeEmpty()) // prefixo não libera sistema
+		Expect(names("openshift-" + id)()).To(BeEmpty()) // padrão não libera sistema
 		Eventually(state("openshift-"+id), wait, tick).Should(BeEmpty())
 
 		var ns corev1.Namespace

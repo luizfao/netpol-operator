@@ -4,6 +4,7 @@ package profile
 import (
 	"cmp"
 	"fmt"
+	"path"
 	"slices"
 	"strings"
 
@@ -48,8 +49,8 @@ type Match int
 const (
 	// NoMatch: o perfil não vale para o namespace.
 	NoMatch Match = iota
-	// ByPrefix: escolhido por um prefixo com "*".
-	ByPrefix
+	// ByPattern: escolhido por um padrão com "*".
+	ByPattern
 	// ByAnnotation: escolhido pela anotação do namespace.
 	ByAnnotation
 	// ByName: citado pelo nome no perfil.
@@ -65,15 +66,16 @@ func Matches(p *v1alpha1.NetworkPolicyProfile, ns *corev1.Namespace) Match {
 		return ByAnnotation
 	}
 	if matchesAny(p.Spec.Namespaces, ns.Name) {
-		return ByPrefix
+		return ByPattern
 	}
 	return NoMatch
 }
 
 func matchesAny(patterns []string, name string) bool {
 	return slices.ContainsFunc(patterns, func(pattern string) bool {
-		prefix, wildcard := strings.CutSuffix(pattern, "*")
-		return name == pattern || (wildcard && strings.HasPrefix(name, prefix))
+		// O CRD só aceita letras, números, "-" e "*", então nada mais é especial aqui.
+		ok, err := path.Match(pattern, name)
+		return err == nil && ok
 	})
 }
 

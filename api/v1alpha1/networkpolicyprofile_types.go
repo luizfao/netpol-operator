@@ -108,11 +108,12 @@ type NetworkPolicyProfileSpec struct {
 	// +optional
 	Description string `json:"description,omitempty"`
 
-	// Namespaces em que o perfil vale: nomes exatos ou prefixos terminados em "*".
+	// Namespaces em que o perfil vale: nomes exatos ou padrões com "*" em
+	// qualquer posição, como "loja-*" ou "app-*-xyz".
 	// "*" sozinho vale para todos os que não são de sistema.
 	// +kubebuilder:validation:MaxItems=1000
 	// +kubebuilder:validation:items:MaxLength=63
-	// +kubebuilder:validation:items:Pattern=`^(\*|[a-z0-9][-a-z0-9]*\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?)$`
+	// +kubebuilder:validation:items:Pattern=`^[a-z0-9*]([-a-z0-9*]*[a-z0-9*])?$`
 	// +listType=set
 	// +optional
 	Namespaces []string `json:"namespaces,omitempty"`
@@ -129,9 +130,9 @@ type NetworkPolicyProfileSpec struct {
 
 	// Namespaces de sistema (default, openshift, kube-*, openshift-* e o do próprio operador)
 	// em que este perfil pode atuar, além de serem escolhidos em namespaces ou pela anotação.
-	// Aceita nomes exatos ou prefixos terminados em "*". Fora desta lista, nada é criado neles.
+	// Aceita nomes exatos ou padrões com "*" em qualquer posição. Fora desta lista, nada é criado neles.
 	// +kubebuilder:validation:items:MaxLength=63
-	// +kubebuilder:validation:items:Pattern=`^(\*|[a-z0-9][-a-z0-9]*\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?)$`
+	// +kubebuilder:validation:items:Pattern=`^[a-z0-9*]([-a-z0-9*]*[a-z0-9*])?$`
 	// +listType=set
 	// +optional
 	AllowedSystemNamespaces []string `json:"allowedSystemNamespaces,omitempty"`

@@ -188,7 +188,7 @@ func TestPermissions(t *testing.T) {
 		}
 		assign(`{"add":["fin*"]}`)
 		if code := assign(`{"remove":["financeiro"]}`); code != 409 {
-			t.Fatalf("retirar um namespace que vem de prefixo: %d", code)
+			t.Fatalf("retirar um namespace que vem de padrão: %d", code)
 		}
 	})
 

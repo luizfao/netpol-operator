@@ -62,10 +62,10 @@ spec:
                 description: |-
                   Namespaces de sistema (default, openshift, kube-*, openshift-* e o do próprio operador)
                   em que este perfil pode atuar, além de serem escolhidos em namespaces ou pela anotação.
-                  Aceita nomes exatos ou prefixos terminados em "*". Fora desta lista, nada é criado neles.
+                  Aceita nomes exatos ou padrões com "*" em qualquer posição. Fora desta lista, nada é criado neles.
                 items:
                   maxLength: 63
-                  pattern: ^(\*|[a-z0-9][-a-z0-9]*\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?)$
+                  pattern: ^[a-z0-9*]([-a-z0-9*]*[a-z0-9*])?$
                   type: string
                 type: array
                 x-kubernetes-list-type: set
@@ -101,11 +101,12 @@ spec:
                 type: string
               namespaces:
                 description: |-
-                  Namespaces em que o perfil vale: nomes exatos ou prefixos terminados em "*".
+                  Namespaces em que o perfil vale: nomes exatos ou padrões com "*" em
+                  qualquer posição, como "loja-*" ou "app-*-xyz".
                   "*" sozinho vale para todos os que não são de sistema.
                 items:
                   maxLength: 63
-                  pattern: ^(\*|[a-z0-9][-a-z0-9]*\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?)$
+                  pattern: ^[a-z0-9*]([-a-z0-9*]*[a-z0-9*])?$
                   type: string
                 maxItems: 1000
                 type: array

@@ -108,7 +108,7 @@ func (r *NetworkPolicyProfileReconciler) Reconcile(ctx context.Context, req ctrl
 			continue
 		}
 		if profile.IsSystem(ns.Name, r.OperatorNamespace) && !profile.SystemAllowed(&p, ns.Name) {
-			if match == profile.ByPrefix {
+			if match == profile.ByPattern {
 				continue // "*" quer dizer as aplicações; só avisa quando o namespace foi citado
 			}
 			statuses = append(statuses, v1alpha1.NamespaceStatus{
@@ -131,7 +131,7 @@ func (r *NetworkPolicyProfileReconciler) Reconcile(ctx context.Context, req ctrl
 	}
 
 	for _, name := range p.Spec.Namespaces {
-		if !strings.HasSuffix(name, "*") && !existing[name] {
+		if !strings.Contains(name, "*") && !existing[name] {
 			statuses = append(statuses, v1alpha1.NamespaceStatus{
 				Name: name, State: v1alpha1.StateNotFound, Message: "o namespace não existe; o perfil vale assim que ele for criado",
 			})

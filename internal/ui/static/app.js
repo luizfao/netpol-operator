@@ -311,7 +311,7 @@ function viewEditor() {
         field('Modo', h('select', { onchange: (e) => { spec.mode = e.target.value; changed(); } },
           [['DryRun', 'Simulação: só relata'], ['Enforce', 'Aplicar nos namespaces']].map(([v, t]) => h('option', { value: v, selected: (spec.mode || 'Enforce') === v }, t))))),
       field('Descrição', h('input', { value: spec.description ?? '', oninput: (e) => { spec.description = e.target.value || undefined; changed(); } })),
-      field('Namespaces', listField('namespaces', { placeholder: 'loja-web, financeiro-*' }), 'Nomes ou prefixos com *, separados por vírgula. Os namespaces não são alterados.'),
+      field('Namespaces', listField('namespaces', { placeholder: 'loja-web, financeiro-*' }), 'Nomes separados por vírgula. O * vale em qualquer posição, como app-*-xyz. Os namespaces não são alterados.'),
       field('Namespaces de sistema liberados', listField('allowedSystemNamespaces', { placeholder: 'nenhum' }), 'Um openshift-* ou kube-* só recebe policies se estiver nas duas listas.'),
       h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: !!spec.annotation, onchange: (e) => { spec.annotation = e.target.checked ? {} : undefined; redraw(); } }), 'Ativar também por anotação no namespace'),
       spec.annotation && h('div', { class: 'two' },

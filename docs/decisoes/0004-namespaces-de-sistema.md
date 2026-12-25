@@ -4,7 +4,7 @@
 
 ## Contexto
 
-O operador deve cobrir também os namespaces da plataforma. Neles, uma policy errada pode derrubar DNS, rotas ou monitoramento do cluster inteiro, e uma lista ou um prefixo é fácil de aplicar por engano, em lote.
+O operador deve cobrir também os namespaces da plataforma. Neles, uma policy errada pode derrubar DNS, rotas ou monitoramento do cluster inteiro, e uma lista ou um padrão é fácil de aplicar por engano, em lote.
 
 ## Decisão
 
@@ -14,6 +14,6 @@ O modo `DryRun` permite conferir o resultado antes.
 
 ## Consequências
 
-- Um prefixo amplo, como `*`, não atinge a plataforma.
-- Liberar `openshift-*` por prefixo é possível e anula boa parte da proteção.
+- Um padrão amplo, como `*`, não atinge a plataforma.
+- Liberar `openshift-*` inteiro é possível e anula boa parte da proteção.
 - O operador não julga se a policy é segura para aquele componente. Essa análise continua com o administrador.

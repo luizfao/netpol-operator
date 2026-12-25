@@ -21,8 +21,8 @@ func TestMatches(t *testing.T) {
 		want        Match
 	}{
 		{"nome exato", []string{"loja-web"}, nil, nil, ByName},
-		{"prefixo", []string{"loja-*"}, nil, nil, ByPrefix},
-		{"todos", []string{"*"}, nil, nil, ByPrefix},
+		{"prefixo", []string{"loja-*"}, nil, nil, ByPattern},
+		{"todos", []string{"*"}, nil, nil, ByPattern},
 		{"nome tem precedência", []string{"*", "loja-web"}, nil, nil, ByName},
 		{"nome parcial não vale", []string{"loja"}, nil, nil, NoMatch},
 		{"perfil sem escolha", nil, nil, nil, NoMatch},
@@ -42,6 +42,27 @@ func TestMatches(t *testing.T) {
 				t.Fatalf("Matches = %v, esperado %v", got, c.want)
 			}
 		})
+	}
+}
+
+func TestNamespacePatterns(t *testing.T) {
+	for _, c := range []struct {
+		pattern, name string
+		want          bool
+	}{
+		{"app-*-xyz", "app-homol1-xyz", true},
+		{"app-*-xyz", "app-homol2-xyz", true},
+		{"app-*-xyz", "app-homol1-abc", false},
+		{"app-*-xyz", "app-xyz", false},
+		{"app-*-xyz", "app-homol1-xyz-2", false},
+		{"app-*-xyz", "meu-app-homol1-xyz", false},
+		{"*-xyz", "app-homol1-xyz", true},
+		{"app-*-homol*-xyz", "app-loja-homol1-xyz", true},
+		{"app-*-homol*-xyz", "app-loja-prod-xyz", false},
+	} {
+		if got := matchesAny([]string{c.pattern}, c.name); got != c.want {
+			t.Errorf("%q com %q = %v", c.pattern, c.name, got)
+		}
 	}
 }
 

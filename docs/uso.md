@@ -24,7 +24,10 @@ spec:
   namespaces:
   - loja-web
   - financeiro-*   # todos que começam com "financeiro-", inclusive os futuros
+  - app-*-xyz      # app-homol1-xyz, app-homol2-xyz
 ```
+
+O `*` vale em qualquer posição e substitui qualquer trecho do nome. Se vier no início, use aspas no YAML: `"*-homol"`.
 
 `"*"` sozinho vale para todos os namespaces que não são de sistema. Um nome que ainda não existe aparece como `NotFound` e recebe as policies assim que for criado.
 
@@ -76,7 +79,7 @@ spec:
   allowedSystemNamespaces: [openshift-gitops]
 ```
 
-Se faltar a segunda lista, o namespace aparece como `Blocked` e nada é criado nele. Prefixos como `*` nunca alcançam namespaces de sistema não liberados. Antes de liberar um deles:
+Se faltar a segunda lista, o namespace aparece como `Blocked` e nada é criado nele. Padrões com `*` nunca alcançam namespaces de sistema não liberados. Antes de liberar um deles:
 
 - Mantenha o perfil em `DryRun` até conferir as policies geradas.
 - Pods em host network, como os do etcd e do kube-apiserver, não são afetados por NetworkPolicy.
