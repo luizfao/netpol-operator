@@ -93,8 +93,11 @@ var _ = Describe("NetworkPolicyTest", Ordered, func() {
 		Expect(results["Pod de teste, vindo de outro namespace"]).To(Equal(v1alpha1.ResultFail)) // o "kubelet" respondeu C
 		Eventually(func() int { return len(pods(ns)) + len(pods(testOperatorNS)) }, wait, tick).Should(BeZero())
 
-		t.Spec.Destinations = nil
-		Expect(apierrors.IsInvalid(k8sClient.Update(ctx, t))).To(BeTrue())
+		Eventually(func() bool { // relê porque o controlador ainda pode estar retirando o finalizer
+			Expect(k8sClient.Get(ctx, client.ObjectKeyFromObject(t), t)).To(Succeed())
+			t.Spec.Destinations = nil
+			return apierrors.IsInvalid(k8sClient.Update(ctx, t))
+		}, wait, tick).Should(BeTrue())
 	})
 
 	It("apaga os pods do controle quando o teste é excluído no meio", func() {
