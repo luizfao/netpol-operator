@@ -60,6 +60,8 @@ func decode(kind string, raw []byte) (client.Object, error) {
 		obj = &networkingv1.NetworkPolicy{}
 	case KindProfile:
 		obj = &v1alpha1.NetworkPolicyProfile{}
+	case KindTest:
+		obj = &v1alpha1.NetworkPolicyTest{}
 	case KindRoleBinding:
 		obj = &rbacv1.RoleBinding{}
 	case KindClusterRoleBinding:

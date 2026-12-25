@@ -26,6 +26,7 @@ rules:
   - admissionregistration.k8s.io
   resourceNames:
   - netpol-operator-networkpolicy-guard
+  - netpol-operator-test-pods
   resources:
   - validatingadmissionpolicies
   - validatingadmissionpolicybindings

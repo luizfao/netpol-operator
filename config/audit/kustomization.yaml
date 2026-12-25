@@ -2,5 +2,4 @@
 resources:
 - webhook.yaml
 - service.yaml
-- networkpolicy.yaml
 - auditor_role.yaml

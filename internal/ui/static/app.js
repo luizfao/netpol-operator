@@ -4,6 +4,7 @@ import {
   label, labels, leave, link, menu, notice, page, resource, run, search, table, tabs, toolbar, yamlView,
 } from './ui.js';
 import * as audit from './audit.js';
+import * as tests from './tests.js';
 
 const state = { me: null, cluster: null, profiles: [], policies: [], selected: new Set(), edit: null };
 const DEFAULT_KEY = 'netpol.luizfao.github.io/profile';
@@ -108,6 +109,7 @@ const SCREENS = {
   profiles: { group: 'Políticas de rede', title: 'Perfis', show: admin, load: loadAdmin, view: viewProfiles },
   namespaces: { group: 'Políticas de rede', title: 'Namespaces', show: admin, load: loadAdmin, view: viewNamespaces },
   policies: { group: 'Políticas de rede', title: 'Policies em uso', show: () => true, load: async () => { state.policies = await api('GET', 'policies'); }, view: viewPolicies },
+  tests: { group: 'Políticas de rede', title: 'Testes', show: () => admin() && state.me.policyTests, load: tests.load, view: tests.view },
   cluster: { group: 'Rede do cluster', title: 'Endereços e Services', show: admin, load: loadAdmin, view: viewCluster },
   audit: { group: 'Segurança', title: 'Auditoria', show: () => state.me.audit, load: audit.load, view: audit.view },
 };

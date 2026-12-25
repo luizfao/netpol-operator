@@ -53,19 +53,15 @@ func actor(r *http.Request, u *authnv1.UserInfo) audit.Actor {
 }
 
 // recordChange registra o resultado de uma escrita. before ou after pode ser nil.
-func (s *Server) recordChange(r *http.Request, u *authnv1.UserInfo, before, after *v1alpha1.NetworkPolicyProfile, err error) {
+func (s *Server) recordChange(r *http.Request, u *authnv1.UserInfo, before, after client.Object, err error) {
 	if s.Audit == nil {
 		return
 	}
-	var from, to client.Object // um ponteiro nil dentro da interface não seria nil
-	if before != nil {
-		from = before
+	e := audit.Change(audit.SourceUI, before, after)
+	e.Actor = actor(r, u)
+	if e.Object.Kind == audit.KindProfile {
+		e.Profile = e.Object.Name
 	}
-	if after != nil {
-		to = after
-	}
-	e := audit.Change(audit.SourceUI, from, to)
-	e.Actor, e.Profile = actor(r, u), e.Object.Name
 	if err != nil {
 		e.Result, e.Message = audit.ResultError, err.Error()
 	}
@@ -108,7 +104,9 @@ func (s *Server) recordDenied(r *http.Request, u *authnv1.UserInfo, err error) {
 	}
 	e := audit.Event{Source: audit.SourceUI, Action: "request", Result: audit.ResultDenied, Actor: actor(r, u),
 		Message: r.Method + " " + r.URL.Path + ": " + he.msg}
-	if name := r.PathValue("name"); name != "" {
+	if ns := r.PathValue("namespace"); ns != "" {
+		e.Object = audit.Object{Kind: audit.KindTest, Namespace: ns, Name: r.PathValue("name")}
+	} else if name := r.PathValue("name"); name != "" {
 		e.Object = audit.Object{Kind: audit.KindProfile, Name: name}
 	}
 	s.Audit.Record(r.Context(), e)

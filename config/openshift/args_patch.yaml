@@ -8,3 +8,6 @@
 - op: add
   path: /spec/template/spec/containers/1/args/-
   value: --webhook-cert-path=/etc/audit/tls
+- op: add
+  path: /spec/template/spec/containers/1/args/-
+  value: --enable-policy-tests

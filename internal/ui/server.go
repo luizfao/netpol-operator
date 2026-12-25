@@ -46,6 +46,8 @@ type Server struct {
 	Auth              Authorizer
 	OperatorNamespace string
 	Discover          func(context.Context) (*cluster.Facts, error)
+	// PolicyTests publica as rotas de teste. Fica desligado quando o operador não as executa.
+	PolicyTests bool
 	// Audit guarda as ações da interface e as mostra a quem tem acesso à auditoria.
 	Audit *audit.Store
 
@@ -101,6 +103,11 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("GET /api/audit/export", s.exportAudit)
 	mux.Handle("POST /api/yaml/render", s.api(renderYAML))
 	mux.Handle("POST /api/yaml/parse", s.api(parseYAML))
+	if s.PolicyTests {
+		mux.Handle("GET /api/tests", s.api(s.listTests))
+		mux.Handle("POST /api/namespaces/{namespace}/tests", s.api(s.createTest))
+		mux.Handle("DELETE /api/namespaces/{namespace}/tests/{name}", s.api(s.deleteTest))
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -192,7 +199,7 @@ func (s *Server) me(r *http.Request, u *authnv1.UserInfo) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"user": u.Username, "admin": admin, "audit": auditor}, nil
+	return map[string]any{"user": u.Username, "admin": admin, "audit": auditor, "policyTests": s.PolicyTests}, nil
 }
 
 // PolicyView é uma NetworkPolicy existente, de qualquer origem.

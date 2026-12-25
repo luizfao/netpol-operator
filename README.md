@@ -25,6 +25,7 @@ O que ele faz além de copiar policies:
 - **Protege os namespaces de sistema.** Um `openshift-*` só recebe policies se o perfil o liberar pelo nome.
 - **Não aplica pela metade.** Se uma policy do perfil for inválida, nada muda no namespace.
 - **Audita.** Registra quem alterou o quê, pela interface, por `oc` ou pelo próprio operador, e exporta para investigação.
+- **Testa o que aplicou.** Conexões reais mostram se o tráfego segue as policies em vigor.
 - **Controla quem altera.** Só administradores mudam NetworkPolicies; os demais usuários veem as dos seus namespaces.
 
 ## Documentação

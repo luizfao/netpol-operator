@@ -28,6 +28,7 @@ import (
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/client-go/kubernetes/scheme"
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
@@ -40,6 +41,7 @@ import (
 	netpolv1alpha1 "github.com/luizfao/netpol-operator/api/v1alpha1"
 	"github.com/luizfao/netpol-operator/internal/audit"
 	"github.com/luizfao/netpol-operator/internal/cluster"
+	"github.com/luizfao/netpol-operator/internal/nettest"
 	// +kubebuilder:scaffold:imports
 )
 
@@ -53,8 +55,9 @@ var (
 	cfg       *rest.Config
 	k8sClient client.Client
 
-	discoverFails atomic.Bool
-	auditStore    *audit.Store
+	discoverFails   atomic.Bool
+	auditStore      *audit.Store
+	cacheHasService func(ns, name string) bool
 )
 
 func TestControllers(t *testing.T) {
@@ -108,6 +111,14 @@ var _ = BeforeSuite(func() {
 			return discover(ctx)
 		},
 	}).SetupWithManager(mgr)).To(Succeed())
+	Expect((&NetworkPolicyTestReconciler{
+		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(),
+		Planner:           nettest.Planner{Reader: mgr.GetAPIReader(), Resolver: net.DefaultResolver, Discover: discover},
+		OperatorNamespace: testOperatorNS, Image: "x",
+	}).SetupWithManager(mgr)).To(Succeed())
+	cacheHasService = func(ns, name string) bool {
+		return mgr.GetClient().Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &corev1.Service{}) == nil
+	}
 	go func() {
 		defer GinkgoRecover()
 		Expect(mgr.Start(ctx)).To(Succeed())

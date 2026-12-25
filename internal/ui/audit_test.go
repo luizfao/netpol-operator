@@ -3,11 +3,14 @@ package ui
 import (
 	"context"
 	"encoding/json"
+	"net/http/httptest"
 	"strings"
 	"testing"
 
+	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/luizfao/netpol-operator/internal/audit"
 )
@@ -56,6 +59,17 @@ func TestAudit(t *testing.T) {
 	if strings.Contains(string(l[1].Before), "loja") || !strings.Contains(string(l[1].After), "loja") {
 		t.Errorf("antes %s, depois %s", l[1].Before, l[1].After)
 	}
+
+	// O teste é criado pela conta do operador; a auditoria guarda quem pediu.
+	must(t, c.Create(context.Background(), &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "loja"}}))
+	if code, body := call(t, srv, "admin-token", "POST", "namespaces/loja/tests", "{}"); code != 200 {
+		t.Fatalf("%d %s", code, body)
+	}
+	call(t, srv, "user-token", "POST", "namespaces/loja/tests", "{}")
+	if l := list("admin-token", "namespace=loja"); len(l) != 2 || l[1].Actor.User != "ana" || l[1].Object.Kind != audit.KindTest ||
+		l[0].Actor.User != "joao" || l[0].Result != audit.ResultDenied {
+		t.Errorf("%+v", l)
+	}
 	if l := list("admin-token", "limit=1"); len(l) != 1 {
 		t.Errorf("limit: %d", len(l))
 	}
@@ -64,8 +78,12 @@ func TestAudit(t *testing.T) {
 			t.Errorf("%s: %d", q, code)
 		}
 	}
+	testAuditorRole(t, srv, c)
+}
 
-	// O papel de auditor basta, e não dá acesso à edição.
+// O papel de auditor basta para ver e exportar, e não dá acesso à edição.
+func testAuditorRole(t *testing.T, srv *httptest.Server, c client.Client) {
+	t.Helper()
 	must(t, c.Create(context.Background(), &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "auditor"}, Rules: []rbacv1.PolicyRule{{
 		APIGroups: []string{"netpol.luizfao.github.io"}, Resources: []string{"auditevents"}, Verbs: []string{"get"}}}}))
 	must(t, c.Create(context.Background(), &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "auditor"},

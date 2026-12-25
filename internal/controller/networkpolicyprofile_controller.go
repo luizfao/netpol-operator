@@ -309,18 +309,11 @@ func (r *NetworkPolicyProfileReconciler) deletePolicy(ctx context.Context, p *v1
 }
 
 // record registra o que o operador fez e a versão do perfil que motivou.
-func (r *NetworkPolicyProfileReconciler) record(ctx context.Context, p *v1alpha1.NetworkPolicyProfile, before, after *networkingv1.NetworkPolicy, err error, reason string) {
+func (r *NetworkPolicyProfileReconciler) record(ctx context.Context, p *v1alpha1.NetworkPolicyProfile, before, after client.Object, err error, reason string) {
 	if r.Audit == nil {
 		return
 	}
-	var from, to client.Object // um ponteiro nil dentro da interface não seria nil
-	if before != nil {
-		from = before
-	}
-	if after != nil {
-		to = after
-	}
-	e := audit.Change(audit.SourceOperator, from, to)
+	e := audit.Change(audit.SourceOperator, before, after)
 	e.Actor.User, e.Profile = "netpol-operator", p.Name
 	e.Message = fmt.Sprintf("perfil %s, geração %d", p.Name, p.Generation)
 	if reason != "" {
