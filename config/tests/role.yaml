@@ -1,0 +1,29 @@
+# Criar pods em qualquer namespace é uma permissão forte. Ela só é concedida quando os testes
+# são instalados, e pod_guard.yaml limita o que esses pods podem ser.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: netpol-operator-tests
+rules:
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get", "list", "create", "delete"]
+- apiGroups: ["netpol.luizfao.github.io"]
+  resources: ["networkpolicytests"]
+  verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
+- apiGroups: ["netpol.luizfao.github.io"]
+  resources: ["networkpolicytests/status", "networkpolicytests/finalizers"]
+  verbs: ["update", "patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: netpol-operator-tests
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: netpol-operator-tests
+subjects:
+- kind: ServiceAccount
+  name: netpol-operator-controller-manager
+  namespace: netpol-operator-system

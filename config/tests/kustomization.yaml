@@ -1,0 +1,4 @@
+# Testes de NetworkPolicy. Opcional: exige também --enable-policy-tests no operador.
+resources:
+- role.yaml
+- pod_guard.yaml
