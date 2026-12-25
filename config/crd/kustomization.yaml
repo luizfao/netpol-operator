@@ -3,6 +3,7 @@
 # It should be run by config/default
 resources:
 - bases/netpol.luizfao.github.io_networkpolicyprofiles.yaml
+- bases/netpol.luizfao.github.io_networkpolicytests.yaml
 # +kubebuilder:scaffold:crdkustomizeresource
 
 patches:
