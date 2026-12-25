@@ -4,9 +4,9 @@ kind: CustomResourceDefinition
 metadata:
   annotations:
     controller-gen.kubebuilder.io/version: v0.23.0
-  name: networkpolicyprofiles.netpol.io
+  name: networkpolicyprofiles.netpol.luizfao.github.io
 spec:
-  group: netpol.io
+  group: netpol.luizfao.github.io
   names:
     kind: NetworkPolicyProfile
     listKind: NetworkPolicyProfileList
@@ -72,7 +72,7 @@ spec:
                 description: Anotação que, presente no namespace, ativa este perfil.
                 properties:
                   key:
-                    default: netpol.io/profile
+                    default: netpol.luizfao.github.io/profile
                     description: Chave da anotação.
                     maxLength: 316
                     minLength: 1

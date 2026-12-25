@@ -33,7 +33,7 @@ O exemplo vem com `mode: DryRun`: nada é alterado no cluster.
 
 ```sh
 oc create namespace teste-netpol
-oc annotate namespace teste-netpol netpol.io/profile=isolamento-padrao
+oc annotate namespace teste-netpol netpol.luizfao.github.io/profile=isolamento-padrao
 oc get npp isolamento-padrao -o jsonpath='{.status.namespaces}'
 ```
 
@@ -69,7 +69,7 @@ isolamento-padrao.saida     <none>
 Retirar a anotação remove as policies:
 
 ```sh
-oc annotate namespace teste-netpol netpol.io/profile-
+oc annotate namespace teste-netpol netpol.luizfao.github.io/profile-
 ```
 
 A seguir: [criar seus próprios perfis](uso.md).

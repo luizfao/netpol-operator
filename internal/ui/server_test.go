@@ -172,10 +172,10 @@ func TestPermissions(t *testing.T) {
 		var ns corev1.Namespace
 		get := func() string {
 			must(t, c.Get(ctx, client.ObjectKey{Name: "loja"}, &ns))
-			return ns.Annotations["netpol.io/profile"]
+			return ns.Annotations["netpol.luizfao.github.io/profile"]
 		}
 		must(t, c.Get(ctx, client.ObjectKey{Name: "loja"}, &ns))
-		ns.Annotations = map[string]string{"netpol.io/profile": "outro"}
+		ns.Annotations = map[string]string{"netpol.luizfao.github.io/profile": "outro"}
 		must(t, c.Update(ctx, &ns))
 		call(t, srv, "admin-token", "PUT", "namespaces/loja/profiles/base", "")
 		if got := get(); got != "outro,base" {

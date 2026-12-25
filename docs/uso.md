@@ -20,13 +20,13 @@ Mude o modo para `Enforce` depois de conferir o status e a aba **Policies neste 
 Todo namespace com a anotação do perfil recebe as policies dele:
 
 ```sh
-oc annotate namespace loja-web loja-api netpol.io/profile=isolamento-padrao
+oc annotate namespace loja-web loja-api netpol.luizfao.github.io/profile=isolamento-padrao
 ```
 
 Um namespace pode usar vários perfis, separados por vírgula. NetworkPolicies se somam: o que um perfil libera, outro não consegue fechar.
 
 ```sh
-oc annotate namespace loja-web --overwrite netpol.io/profile=isolamento-padrao,acesso-redis
+oc annotate namespace loja-web --overwrite netpol.luizfao.github.io/profile=isolamento-padrao,acesso-redis
 ```
 
 Na interface, a aba **Namespaces** faz o mesmo para vários de uma vez e preserva os outros perfis.

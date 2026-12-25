@@ -1,7 +1,7 @@
 # Menor perfil possível, com anotação própria e um namespace de sistema liberado.
 #
 # Ative com: oc annotate namespace <namespace> exemplo.com/rede=fechada
-apiVersion: netpol.io/v1alpha1
+apiVersion: netpol.luizfao.github.io/v1alpha1
 kind: NetworkPolicyProfile
 metadata:
   name: somente-interno

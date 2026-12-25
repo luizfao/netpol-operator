@@ -18,12 +18,12 @@ func TestMatches(t *testing.T) {
 		annotations map[string]string
 		want        bool
 	}{
-		{"padrão usa o nome do perfil", v1alpha1.AnnotationTrigger{}, map[string]string{"netpol.io/profile": "web"}, true},
-		{"lista de perfis", v1alpha1.AnnotationTrigger{}, map[string]string{"netpol.io/profile": "base, web"}, true},
-		{"nome parcial não vale", v1alpha1.AnnotationTrigger{}, map[string]string{"netpol.io/profile": "web-2"}, false},
+		{"padrão usa o nome do perfil", v1alpha1.AnnotationTrigger{}, map[string]string{"netpol.luizfao.github.io/profile": "web"}, true},
+		{"lista de perfis", v1alpha1.AnnotationTrigger{}, map[string]string{"netpol.luizfao.github.io/profile": "base, web"}, true},
+		{"nome parcial não vale", v1alpha1.AnnotationTrigger{}, map[string]string{"netpol.luizfao.github.io/profile": "web-2"}, false},
 		{"sem anotação", v1alpha1.AnnotationTrigger{}, nil, false},
 		{"anotação própria", custom, map[string]string{"empresa.io/rede": "restrita"}, true},
-		{"anotação própria ignora a padrão", custom, map[string]string{"netpol.io/profile": "web"}, false},
+		{"anotação própria ignora a padrão", custom, map[string]string{"netpol.luizfao.github.io/profile": "web"}, false},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {

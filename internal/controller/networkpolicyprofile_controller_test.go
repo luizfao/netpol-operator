@@ -48,7 +48,7 @@ var _ = Describe("NetworkPolicyProfile", func() {
 	newNamespace := func(name string, annotated bool) {
 		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}
 		if annotated {
-			ns.Annotations = map[string]string{"netpol.io/profile": id}
+			ns.Annotations = map[string]string{"netpol.luizfao.github.io/profile": id}
 		}
 		ExpectWithOffset(1, k8sClient.Create(ctx, ns)).To(Succeed())
 	}
@@ -80,9 +80,9 @@ var _ = Describe("NetworkPolicyProfile", func() {
 		ExpectWithOffset(1, k8sClient.Get(ctx, types.NamespacedName{Name: ns}, &n)).To(Succeed())
 		before := n.DeepCopy()
 		if value == "" {
-			delete(n.Annotations, "netpol.io/profile")
+			delete(n.Annotations, "netpol.luizfao.github.io/profile")
 		} else {
-			n.Annotations = map[string]string{"netpol.io/profile": value}
+			n.Annotations = map[string]string{"netpol.luizfao.github.io/profile": value}
 		}
 		ExpectWithOffset(1, k8sClient.Patch(ctx, &n, client.MergeFrom(before))).To(Succeed())
 	}
@@ -144,7 +144,7 @@ var _ = Describe("NetworkPolicyProfile", func() {
 		Expect(k8sClient.Update(ctx, &np)).To(Succeed())
 		Eventually(func() bool {
 			Expect(get()).To(Succeed())
-			return len(np.Spec.Egress) == 1 && len(np.Spec.PodSelector.MatchLabels) == 0 && np.Labels["netpol.io/profile"] == id
+			return len(np.Spec.Egress) == 1 && len(np.Spec.PodSelector.MatchLabels) == 0 && np.Labels["netpol.luizfao.github.io/profile"] == id
 		}, wait, tick).Should(BeTrue())
 
 		rv := np.ResourceVersion

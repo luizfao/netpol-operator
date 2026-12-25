@@ -3,7 +3,7 @@
 Operador para OpenShift que aplica NetworkPolicies a partir de perfis. Você descreve um perfil uma vez e anota os namespaces que devem segui-lo; o operador cria as policies, desfaz alterações manuais e as remove quando a anotação sai.
 
 ```yaml
-apiVersion: netpol.io/v1alpha1
+apiVersion: netpol.luizfao.github.io/v1alpha1
 kind: NetworkPolicyProfile
 metadata:
   name: isolamento-padrao
@@ -18,7 +18,7 @@ spec:
 ```
 
 ```sh
-oc annotate namespace minha-app netpol.io/profile=isolamento-padrao
+oc annotate namespace minha-app netpol.luizfao.github.io/profile=isolamento-padrao
 ```
 
 O que ele faz além de copiar policies:

@@ -9,7 +9,8 @@ Um mesmo conjunto de policies vale para vários namespaces, e o administrador pr
 ## Decisão
 
 - O perfil, `NetworkPolicyProfile`, é um recurso de cluster. Por padrão, só administradores o alteram.
-- O namespace ativa o perfil com `netpol.io/profile=<perfil>`. A chave e o valor podem ser trocados no perfil, e a anotação aceita vários perfis separados por vírgula.
+- O namespace ativa o perfil com `netpol.luizfao.github.io/profile=<perfil>`. A chave e o valor podem ser trocados no perfil, e a anotação aceita vários perfis separados por vírgula.
+- O domínio da API e da anotação é `netpol.luizfao.github.io`, que o autor controla, como pede a convenção do Kubernetes. Um nome curto como `netpol.io` poderia colidir com outro projeto.
 - As policies usam o formato de NetworkPolicy do Kubernetes, sem uma linguagem própria.
 - Cada policy tem o perfil como dono (`ownerReference`) e se chama `<perfil>.<policy>`. Como o nome da policy não aceita ponto, perfis diferentes nunca geram o mesmo nome.
 

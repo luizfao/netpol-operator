@@ -37,7 +37,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
-	netpoliov1alpha1 "github.com/luizfao/netpol-operator/api/v1alpha1"
+	netpolv1alpha1 "github.com/luizfao/netpol-operator/api/v1alpha1"
 	"github.com/luizfao/netpol-operator/internal/cluster"
 	// +kubebuilder:scaffold:imports
 )
@@ -67,7 +67,7 @@ var _ = BeforeSuite(func() {
 	ctx, cancel = context.WithCancel(context.TODO())
 
 	var err error
-	err = netpoliov1alpha1.AddToScheme(scheme.Scheme)
+	err = netpolv1alpha1.AddToScheme(scheme.Scheme)
 	Expect(err).NotTo(HaveOccurred())
 
 	// +kubebuilder:scaffold:scheme

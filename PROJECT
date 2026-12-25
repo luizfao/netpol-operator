@@ -2,7 +2,7 @@
 # This file is used to track the info used to scaffold your project
 # and allow the plugins properly work.
 # More info: https://book.kubebuilder.io/reference/project-config.html
-domain: netpol.io
+domain: netpol.luizfao.github.io
 layout:
 - go.kubebuilder.io/v4
 plugins:
@@ -14,7 +14,7 @@ resources:
 - api:
     crdVersion: v1
   controller: true
-  domain: netpol.io
+  domain: netpol.luizfao.github.io
   kind: NetworkPolicyProfile
   path: github.com/luizfao/netpol-operator/api/v1alpha1
   version: v1alpha1

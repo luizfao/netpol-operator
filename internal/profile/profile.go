@@ -17,7 +17,7 @@ import (
 const (
 	// LabelManagedBy e LabelProfile identificam as policies criadas pelo operador.
 	LabelManagedBy = "app.kubernetes.io/managed-by"
-	LabelProfile   = "netpol.io/profile"
+	LabelProfile   = "netpol.luizfao.github.io/profile"
 	ManagerName    = "netpol-operator"
 )
 

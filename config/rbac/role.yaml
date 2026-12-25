@@ -61,7 +61,7 @@ rules:
   - list
   - watch
 - apiGroups:
-  - netpol.io
+  - netpol.luizfao.github.io
   resources:
   - networkpolicyprofiles
   verbs:
@@ -73,13 +73,13 @@ rules:
   - update
   - watch
 - apiGroups:
-  - netpol.io
+  - netpol.luizfao.github.io
   resources:
   - networkpolicyprofiles/finalizers
   verbs:
   - update
 - apiGroups:
-  - netpol.io
+  - netpol.luizfao.github.io
   resources:
   - networkpolicyprofiles/status
   verbs:

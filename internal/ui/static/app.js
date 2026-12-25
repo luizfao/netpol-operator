@@ -35,7 +35,7 @@ const run = (fn) => async (ev) => {
 };
 
 const state = { me: null, tab: 'profiles', cluster: null, profiles: [], policies: [], selected: new Set(), filter: '', edit: null };
-const DEFAULT_KEY = 'netpol.io/profile';
+const DEFAULT_KEY = 'netpol.luizfao.github.io/profile';
 const NS_LABEL = 'kubernetes.io/metadata.name';
 const STATES = {
   Applied: ['ok', 'aplicado'], DryRun: ['', 'simulação'], Blocked: ['warn', 'bloqueado'],

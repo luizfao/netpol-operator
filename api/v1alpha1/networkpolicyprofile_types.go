@@ -10,7 +10,7 @@ import (
 )
 
 // DefaultAnnotationKey é a anotação usada quando o perfil não define uma própria.
-const DefaultAnnotationKey = "netpol.io/profile"
+const DefaultAnnotationKey = "netpol.luizfao.github.io/profile"
 
 // ProfileMode define se o operador altera o cluster ou só relata o que faria.
 // +kubebuilder:validation:Enum=Enforce;DryRun
@@ -26,7 +26,7 @@ const (
 // AnnotationTrigger identifica a anotação que liga um namespace ao perfil.
 type AnnotationTrigger struct {
 	// Chave da anotação.
-	// +kubebuilder:default="netpol.io/profile"
+	// +kubebuilder:default="netpol.luizfao.github.io/profile"
 	// +kubebuilder:validation:MinLength=1
 	// +kubebuilder:validation:MaxLength=316
 	// +optional

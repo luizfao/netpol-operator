@@ -1,8 +1,8 @@
 # Isolamento padrão de um namespace de aplicação. Serve em qualquer cluster OpenShift sem
 # trocar IPs: os de clusterEgress são descobertos pelo operador.
 #
-# Ative com: oc annotate namespace <namespace> netpol.io/profile=isolamento-padrao
-apiVersion: netpol.io/v1alpha1
+# Ative com: oc annotate namespace <namespace> netpol.luizfao.github.io/profile=isolamento-padrao
+apiVersion: netpol.luizfao.github.io/v1alpha1
 kind: NetworkPolicyProfile
 metadata:
   name: isolamento-padrao

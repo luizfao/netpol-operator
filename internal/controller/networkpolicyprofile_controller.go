@@ -52,9 +52,9 @@ type NetworkPolicyProfileReconciler struct {
 	Discover func(context.Context) (*cluster.Facts, error)
 }
 
-// +kubebuilder:rbac:groups=netpol.io,resources=networkpolicyprofiles,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=netpol.io,resources=networkpolicyprofiles/status,verbs=get;update;patch
-// +kubebuilder:rbac:groups=netpol.io,resources=networkpolicyprofiles/finalizers,verbs=update
+// +kubebuilder:rbac:groups=netpol.luizfao.github.io,resources=networkpolicyprofiles,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=netpol.luizfao.github.io,resources=networkpolicyprofiles/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=netpol.luizfao.github.io,resources=networkpolicyprofiles/finalizers,verbs=update
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;patch
 

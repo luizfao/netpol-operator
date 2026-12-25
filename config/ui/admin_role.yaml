@@ -5,7 +5,7 @@ kind: ClusterRole
 metadata:
   name: admin
 rules:
-- apiGroups: ["netpol.io"]
+- apiGroups: ["netpol.luizfao.github.io"]
   resources: ["networkpolicyprofiles"]
   verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 - apiGroups: ["networking.k8s.io"]
