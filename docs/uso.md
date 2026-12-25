@@ -9,7 +9,7 @@
 
 ## Criar um perfil
 
-Pela interface, use **Perfis > Novo perfil**. Ela abre com um isolamento de entrada e saída pronto para ajustar. **Validar** submete tudo à API do cluster sem gravar nada, e **Salvar** cria o perfil, que começa em simulação.
+Pela interface, use **Perfis > Criar perfil**. Ela abre com um isolamento de entrada e saída pronto para ajustar. **Validar** submete tudo à API do cluster sem gravar nada, e **Criar** grava o perfil, que começa em simulação.
 
 Por YAML, parta de [isolamento-padrao.yaml](../config/samples/isolamento-padrao.yaml). O campo `spec` de cada policy é o mesmo de uma NetworkPolicy do Kubernetes.
 
@@ -31,7 +31,7 @@ O `*` vale em qualquer posição e substitui qualquer trecho do nome. Se vier no
 
 `"*"` sozinho vale para todos os namespaces que não são de sistema. Um nome que ainda não existe aparece como `NotFound` e recebe as policies assim que for criado.
 
-Na interface, a aba **Namespaces** inclui ou retira vários de uma vez da lista do perfil.
+Na interface, a tela **Namespaces** inclui ou retira vários de uma vez da lista do perfil.
 
 Um namespace pode estar em vários perfis. NetworkPolicies se somam: o que um perfil libera, outro não consegue fechar.
 

@@ -1,0 +1,76 @@
+# Interface: visual e telas novas
+
+A interface segue o console do OpenShift: usa o CSS e as fontes do [PatternFly 6](https://www.patternfly.org), a biblioteca visual do console, sem React nem etapa de build. O motivo está na [decisão 0010](decisoes/0010-visual-do-openshift.md).
+
+| Arquivo em `internal/ui/static` | Conteúdo |
+|---|---|
+| `ui.js` | Peças prontas: página, tabela, formulário, etiqueta, janela, aviso |
+| `app.js` | Menu, endereços e telas de perfis, namespaces, policies e cluster |
+| `app.css` | Só o que o PatternFly não tem |
+| `theme.js` | Tema claro ou escuro, conforme o sistema |
+| `vendor/patternfly-*` | Parte do PatternFly em uso, gerada por `make patternfly` |
+
+## Criar uma tela
+
+1. Escreva a tela em um arquivo próprio, importando as peças de `./ui.js`.
+2. Inclua uma linha em `SCREENS`, no `app.js`.
+
+```js
+// static/exemplo.js
+import { api, button, label, page, resource, run, search, table, toolbar } from './ui.js';
+
+let itens = [];
+export const load = async () => { itens = await api('GET', 'exemplo'); };
+export function view() {
+  let filtro = '';
+  const lista = table({
+    label: 'Exemplos',
+    columns: [{ title: 'Namespace', sort: (i) => i.namespace }, 'Situação'],
+    items: () => itens.filter((i) => i.namespace.includes(filtro)),
+    row: (i) => [resource('NS', i.namespace), label('success', 'Ativo')],
+  });
+  return page({ title: 'Exemplos', description: 'O que esta tela mostra.', actions: button('Criar', { variant: 'primary', onclick: run(criar) }) },
+    toolbar(search('Filtrar por namespace', (v) => { filtro = v; lista.draw(); })), lista);
+}
+```
+
+```js
+// app.js, em SCREENS
+exemplo: { group: 'Segurança', title: 'Exemplos', show: () => state.me.admin, load: exemplo.load, view: exemplo.view },
+```
+
+A tela abre em `#/exemplo`. As partes seguintes do endereço chegam como argumentos de `view`: em `#/exemplo/loja/x`, `view('loja', 'x')`. O grupo novo aparece no menu sozinho. `show` só esconde a tela; quem autoriza é a rota no servidor.
+
+## Peças
+
+| Para | Use |
+|---|---|
+| Montar a página | `page({ title, description, breadcrumb, actions, badge }, ...conteúdo)` |
+| Separar assuntos | `card(título, { actions }, ...conteúdo)`, `tabs(nome, [[chave, texto]], atual, aoTrocar)` |
+| Listar | `table({ label, columns, items, row, empty })`; `.draw()` refaz as linhas e mantém a ordenação |
+| Filtrar | `toolbar(search(texto, aoDigitar), ...)` |
+| Mostrar situação | `label('success' \| 'warning' \| 'danger' \| 'info' \| '', texto)` |
+| Nomear um recurso | `resource('NS' \| 'NP' \| 'NPP' \| 'S' \| 'N' \| 'P' \| 'U' \| 'D', nome ou link)` |
+| Mostrar pares nome e valor | `details([[nome, valor]])` |
+| Mostrar YAML | `yamlView(texto)`; `.show(texto)` troca o conteúdo |
+| Pedir dados | `form(field(texto, h('input'), ajuda), check(texto))`, `columns(...)` lado a lado |
+| Usar um campo sem título | `control(h('select', …))` |
+| Botões de salvar no pé da página | `footer(...)` |
+| Ações de uma linha | `menu(nome, [{ text, onclick, danger }])` |
+| Confirmar ou abrir formulário | `dialog(título, corpo, ação, fn, { danger, wide })` |
+| Avisar o resultado | `notice(texto, erro)`; dentro da página, `alert(tipo, título, texto)` |
+| Lista vazia | `emptyState(título, texto, botão)` |
+| Mudar de tela | `link(texto, ...partes)`, `go(...partes)` |
+| Atualizar sozinha | `setInterval` que chama `.draw()`, com `onLeave(() => clearInterval(id))` |
+
+## Regras
+
+- Texto vai sempre pelos filhos de `h()`, nunca por `innerHTML`: nomes e labels vêm do cluster.
+- A CSP só aceita arquivos do próprio servidor. Não use `style="…"`, scripts na página nem endereços externos.
+- Cor e espaço saem das variáveis `--pf-t--global--*`, para o tema escuro funcionar.
+- Cada tela tem um só botão `primary`. O que apaga ou pode derrubar algo pede confirmação com `danger: true`.
+- Não use o logotipo da Red Hat ou do OpenShift: o projeto não é um produto deles.
+
+## Atualizar o PatternFly
+
+Mude a versão em `hack/patternfly/package.json`, rode `make patternfly` (precisa de Node.js) e ajuste o endereço em `index.html`. Para usar um componente que ainda não está na lista, inclua-o em `hack/patternfly/build.mjs`.
