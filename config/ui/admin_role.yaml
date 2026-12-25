@@ -14,3 +14,7 @@ rules:
 - apiGroups: [""]
   resources: ["namespaces", "nodes", "services"]
   verbs: ["get", "list", "watch"]
+# Ver a auditoria. Retire para que só o papel netpol-operator-auditor a veja.
+- apiGroups: ["netpol.luizfao.github.io"]
+  resources: ["auditevents"]
+  verbs: ["get"]

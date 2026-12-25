@@ -218,13 +218,16 @@ deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in
 	cd config/manager && $(KUSTOMIZE) edit set image controller=${IMG}
 	$(KUSTOMIZE) build config/default | $(KUBECTL) apply -f -
 
+# OVERLAY=config/openshift-storage guarda a auditoria em um volume.
+OVERLAY ?= config/openshift
+
 .PHONY: deploy-openshift
 deploy-openshift: manifests kustomize ## Install operator, web UI and NetworkPolicy guard on the current OpenShift context.
 	cd config/manager && $(KUSTOMIZE) edit set image controller=${IMG}
 	$(KUBECTL) create namespace $(OPERATOR_NAMESPACE) --dry-run=client -o yaml | $(KUBECTL) apply -f -
 	@$(KUBECTL) -n $(OPERATOR_NAMESPACE) get secret netpol-operator-ui-cookie >/dev/null 2>&1 || \
 		$(KUBECTL) -n $(OPERATOR_NAMESPACE) create secret generic netpol-operator-ui-cookie --from-literal=cookie="$$(openssl rand -hex 16)"
-	$(KUSTOMIZE) build config/openshift | $(KUBECTL) apply -f -
+	$(KUSTOMIZE) build $(OVERLAY) | $(KUBECTL) apply -f -
 
 .PHONY: undeploy
 undeploy: kustomize ## Undeploy controller from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.

@@ -4,6 +4,7 @@ resources:
 - ../default
 - ../ui
 - ../admission
+- ../audit
 
 patches:
 - path: serviceaccount_patch.yaml

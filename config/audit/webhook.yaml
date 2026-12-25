@@ -1,0 +1,49 @@
+# Conta ao operador quem alterou perfis e NetworkPolicies e quem recebeu os papéis do operador.
+# Só registra, nunca recusa. Com o operador fora do ar, as alterações passam (Ignore) e aparecem
+# na auditoria como "observado", sem o usuário.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  name: netpol-operator-audit
+  annotations:
+    service.beta.openshift.io/inject-cabundle: "true"
+webhooks:
+- name: changes.audit.netpol.luizfao.github.io
+  admissionReviewVersions: ["v1"]
+  failurePolicy: Ignore
+  sideEffects: NoneOnDryRun
+  timeoutSeconds: 3
+  clientConfig:
+    service:
+      name: netpol-operator-audit
+      namespace: netpol-operator-system
+      path: /audit
+  rules:
+  - apiGroups: ["networking.k8s.io"]
+    apiVersions: ["v1"]
+    operations: ["CREATE", "UPDATE", "DELETE"]
+    resources: ["networkpolicies"]
+  - apiGroups: ["netpol.luizfao.github.io"]
+    apiVersions: ["v1alpha1"]
+    operations: ["CREATE", "UPDATE", "DELETE"]
+    resources: ["networkpolicyprofiles"]
+- name: grants.audit.netpol.luizfao.github.io
+  admissionReviewVersions: ["v1"]
+  failurePolicy: Ignore
+  sideEffects: NoneOnDryRun
+  timeoutSeconds: 3
+  clientConfig:
+    service:
+      name: netpol-operator-audit
+      namespace: netpol-operator-system
+      path: /audit
+  rules:
+  - apiGroups: ["rbac.authorization.k8s.io"]
+    apiVersions: ["v1"]
+    operations: ["CREATE", "UPDATE", "DELETE"]
+    resources: ["rolebindings", "clusterrolebindings"]
+  # roleRef não muda depois de criado; na exclusão só existe o objeto antigo.
+  matchConditions:
+  - name: papel-do-operador
+    expression: >-
+      (request.operation == 'DELETE' ? oldObject : object).roleRef.name.startsWith('netpol-operator-')

@@ -1,0 +1,6 @@
+# Auditoria do que é feito fora da interface, por oc, console ou GitOps. Usado por config/openshift.
+resources:
+- webhook.yaml
+- service.yaml
+- networkpolicy.yaml
+- auditor_role.yaml

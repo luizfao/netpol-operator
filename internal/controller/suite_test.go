@@ -38,6 +38,7 @@ import (
 	metricsserver "sigs.k8s.io/controller-runtime/pkg/metrics/server"
 
 	netpolv1alpha1 "github.com/luizfao/netpol-operator/api/v1alpha1"
+	"github.com/luizfao/netpol-operator/internal/audit"
 	"github.com/luizfao/netpol-operator/internal/cluster"
 	// +kubebuilder:scaffold:imports
 )
@@ -53,6 +54,7 @@ var (
 	k8sClient client.Client
 
 	discoverFails atomic.Bool
+	auditStore    *audit.Store
 )
 
 func TestControllers(t *testing.T) {
@@ -94,9 +96,11 @@ var _ = BeforeSuite(func() {
 
 	mgr, err := ctrl.NewManager(cfg, ctrl.Options{Scheme: scheme.Scheme, Metrics: metricsserver.Options{BindAddress: "0"}})
 	Expect(err).NotTo(HaveOccurred())
+	auditStore, err = audit.Open("", nil, 0)
+	Expect(err).NotTo(HaveOccurred())
 	discover := cluster.Discoverer{Reader: mgr.GetAPIReader(), Resolver: net.DefaultResolver}.Discover
 	Expect((&NetworkPolicyProfileReconciler{
-		Client: mgr.GetClient(), Scheme: mgr.GetScheme(),
+		Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Audit: auditStore,
 		Discover: func(ctx context.Context) (*cluster.Facts, error) {
 			if discoverFails.Load() {
 				return nil, errors.New("falha simulada")

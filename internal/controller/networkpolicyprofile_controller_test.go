@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/luizfao/netpol-operator/api/v1alpha1"
+	"github.com/luizfao/netpol-operator/internal/audit"
 )
 
 var _ = Describe("NetworkPolicyProfile", func() {
@@ -108,6 +109,38 @@ var _ = Describe("NetworkPolicyProfile", func() {
 			Eventually(state(ns), wait, tick).Should(Equal(v1alpha1.StateApplied))
 		}
 		Consistently(names(id+"-fora"), time.Second, tick).Should(BeEmpty())
+	})
+
+	It("audita o que faz, com o antes e o depois", func() {
+		ns := id + "-a"
+		newNamespace(ns, true)
+		Expect(k8sClient.Create(ctx, newProfile(denyAll))).To(Succeed())
+		actions := func() []string {
+			l, err := auditStore.Query(audit.Filter{Namespace: ns}, 100)
+			Expect(err).NotTo(HaveOccurred())
+			out := []string{}
+			for _, e := range l {
+				Expect(e.Source).To(Equal(audit.SourceOperator))
+				Expect(e.Profile).To(Equal(id))
+				out = append(out, e.Action)
+			}
+			return out
+		}
+		Eventually(actions, wait, tick).Should(Equal([]string{"create"}))
+
+		// Mesmo que ninguém tenha visto a adulteração, o registro de quem a desfez a mostra.
+		var np networkingv1.NetworkPolicy
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: id + ".default-deny"}, &np)).To(Succeed())
+		np.Spec.PodSelector.MatchLabels = map[string]string{"adulterado": "sim"}
+		Expect(k8sClient.Update(ctx, &np)).To(Succeed())
+		Eventually(actions, wait, tick).Should(Equal([]string{"update", "create"}))
+		l, err := auditStore.Query(audit.Filter{Namespace: ns, Action: "update"}, 1)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(string(l[0].Before)).To(ContainSubstring("adulterado"))
+		Expect(string(l[0].After)).NotTo(ContainSubstring("adulterado"))
+
+		annotate(ns, "")
+		Eventually(actions, wait, tick).Should(Equal([]string{"delete", "update", "create"}))
 	})
 
 	It("aplica quando a anotação chega depois e remove quando ela sai", func() {
