@@ -183,7 +183,7 @@ func (s *Store) load() error {
 
 // dropPartialLine descarta uma linha cortada por queda no meio da gravação.
 func (s *Store) dropPartialLine(path string) error {
-	raw, err := os.ReadFile(path) //nolint:gosec // path vem de --data-dir, nunca de um pedido
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: caminho do diretório de dados do operador
 	if err != nil || len(raw) == 0 || raw[len(raw)-1] == '\n' {
 		return err
 	}
@@ -263,7 +263,7 @@ func (s *Store) append(lines []byte) error {
 	// Se o relógio voltar, continua no arquivo mais novo para manter a ordem.
 	day := max(s.now().UTC().Format(dayFormat), s.day)
 	path := filepath.Join(s.dir, filePrefix+day+fileSuffix)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // path vem de --data-dir, nunca de um pedido
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // G304: idem
 	if err != nil {
 		return err
 	}
@@ -307,7 +307,7 @@ func (s *Store) checkpoint() error {
 }
 
 func writeSync(path string, raw []byte) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) //nolint:gosec // path vem de --data-dir, nunca de um pedido
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) //nolint:gosec // G304: idem
 	if err != nil {
 		return err
 	}
@@ -468,7 +468,7 @@ func dayOf(path string) string {
 
 // readLines lê até o tamanho atual do arquivo e ignora uma linha ainda sem fim.
 func readLines(path string, fn func(line []byte) error) error {
-	f, err := os.Open(path) //nolint:gosec // path vem de --data-dir, nunca de um pedido
+	f, err := os.Open(path) //nolint:gosec // G304: idem
 	if errors.Is(err, os.ErrNotExist) {
 		return nil // apagado pela retenção durante a leitura
 	}
