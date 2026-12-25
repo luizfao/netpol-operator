@@ -120,6 +120,7 @@ func TestCollectAndExport(t *testing.T) {
 	in = append(in, both(end("10.128.0.2", 50000, "Node", "", "n1", ""), web(8080))...)
 	in = append(in,
 		Flow{Src: web(40004), Dst: end("198.51.100.7", 22, "", "", "", ""), Protocol: corev1.ProtocolTCP, Syn: true},
+		Flow{Src: end("169.254.169.254", 80, "", "", "", ""), Dst: web(40007), Protocol: corev1.ProtocolTCP, SynAck: true},
 		Flow{Src: web(40005), Dst: end("10.129.9.9", 9000, "", "", "", ""), Protocol: corev1.ProtocolTCP, SynAck: false, Syn: true},
 		Flow{Src: end("172.30.0.10", 53, "Service", "openshift-dns", "dns-default", ""), Dst: web(40006),
 			Protocol: corev1.ProtocolUDP, DNSName: "API.parceiro.example"},
@@ -141,6 +142,7 @@ func TestCollectAndExport(t *testing.T) {
 		"egress 192.0.2.3":        {ClassRoutes, true},
 		"ingress nós do cluster":  {ClassNode, true},
 		"egress 198.51.100.7":     {ClassExternal, false}, // sem resposta
+		"egress 169.254.169.254":  {ClassExternal, false}, // metadados da nuvem, mesmo com resposta
 		"egress 10.129.9.9":       {ClassUnknown, false},  // pod que ninguém identificou
 		"egress dns-default":      {ClassPod, false},      // o Service não existe neste cenário
 		"egress nada além destes": {},
@@ -149,7 +151,7 @@ func TestCollectAndExport(t *testing.T) {
 			t.Errorf("%s: %q sugerida=%v (%s)", key, r.Class, r.Suggested, r.Problem)
 		}
 	}
-	if len(got) != 8 {
+	if len(got) != 9 {
 		t.Errorf("linhas: %d", len(got))
 	}
 	// A chamada pelo Service e a chegada no pod são a mesma conexão.

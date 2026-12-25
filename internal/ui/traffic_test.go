@@ -14,13 +14,13 @@ import (
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 
-	"github.com/luizfao/netpol-operator/internal/cluster"
 	"github.com/luizfao/netpol-operator/internal/discovery"
 )
 
 // Quem tem só "edit" no namespace não vê nem controla coletas; "manage" libera só o próprio.
 func TestTrafficPermissions(t *testing.T) {
-	base, c, _ := setup(t)
+	s, _ := newServer(t)
+	c := s.Client
 	ctx := context.Background()
 	for _, ns := range []string{"loja", "financeiro"} {
 		must(t, c.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}))
@@ -34,8 +34,7 @@ func TestTrafficPermissions(t *testing.T) {
 	role("loja", "gerencia", rbacv1.PolicyRule{APIGroups: []string{"netpol.luizfao.github.io"}, Resources: []string{"networkpolicies"}, Verbs: []string{"manage"}})
 	role("financeiro", "edita", rbacv1.PolicyRule{APIGroups: []string{"networking.k8s.io"}, Resources: []string{"networkpolicies"}, Verbs: []string{"*"}})
 
-	s := base.Config.Handler // a interface sem descoberta não tem as rotas
-	off := httptest.NewServer(s)
+	off := httptest.NewServer(s.Handler()) // sem Traffic, a interface não tem as rotas
 	defer off.Close()
 	if code, _ := call(t, off, "admin-token", "GET", "discovery", ""); code != 404 {
 		t.Errorf("descoberta desligada: %d", code)
@@ -43,15 +42,15 @@ func TestTrafficPermissions(t *testing.T) {
 
 	var actions []string
 	d := &discovery.Manager{Pods: c, Reader: c}
-	srv := httptest.NewServer((&Server{Client: c, Auth: serverAuth(t), Traffic: d,
-		Discover: func(context.Context) (*cluster.Facts, error) { return &cluster.Facts{}, nil },
-		OnTraffic: func(_ context.Context, u *authnv1.UserInfo, action, ns string, err error) {
-			result := "ok"
-			if err != nil {
-				result = "recusada"
-			}
-			actions = append(actions, strings.Join([]string{u.Username, action, ns, result}, " "))
-		}}).Handler())
+	s.Traffic = d
+	s.OnTraffic = func(_ context.Context, u *authnv1.UserInfo, action, ns string, err error) {
+		result := "ok"
+		if err != nil {
+			result = "recusada"
+		}
+		actions = append(actions, strings.Join([]string{u.Username, action, ns, result}, " "))
+	}
+	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
 
 	const start = `{"minutes":60}`

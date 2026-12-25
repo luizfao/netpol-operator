@@ -50,6 +50,8 @@ type Server struct {
 	Traffic *discovery.Manager
 	// OnTraffic é avisado de cada ação na descoberta, inclusive das recusadas (err diz por quê).
 	OnTraffic func(ctx context.Context, u *authnv1.UserInfo, action, namespace string, err error)
+	// PolicyTests publica as rotas de teste. Fica desligado quando o operador não as executa.
+	PolicyTests bool
 }
 
 // NeedLeaderElection deixa a interface disponível em todas as réplicas.
@@ -101,6 +103,11 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/yaml/parse", s.api(parseYAML))
 	if s.Traffic != nil {
 		s.trafficRoutes(mux)
+	}
+	if s.PolicyTests {
+		mux.Handle("GET /api/tests", s.api(s.listTests))
+		mux.Handle("POST /api/namespaces/{namespace}/tests", s.api(s.createTest))
+		mux.Handle("DELETE /api/namespaces/{namespace}/tests/{name}", s.api(s.deleteTest))
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
@@ -181,7 +188,7 @@ func (s *Server) me(r *http.Request, u *authnv1.UserInfo) (any, error) {
 		}
 		admin = admin && ok
 	}
-	return map[string]any{"user": u.Username, "admin": admin, "discovery": s.Traffic != nil}, nil
+	return map[string]any{"user": u.Username, "admin": admin, "policyTests": s.PolicyTests, "discovery": s.Traffic != nil}, nil
 }
 
 // PolicyView é uma NetworkPolicy existente, de qualquer origem.

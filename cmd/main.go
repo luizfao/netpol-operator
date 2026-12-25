@@ -24,11 +24,13 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	"slices"
 
 	// Import all Kubernetes client auth plugins (e.g. Azure, GCP, OIDC, etc.)
 	// to ensure that exec-entrypoint and run can make use of them.
 	_ "k8s.io/client-go/plugin/pkg/client/auth"
 
+	corev1 "k8s.io/api/core/v1"
 	"k8s.io/apimachinery/pkg/runtime"
 	utilruntime "k8s.io/apimachinery/pkg/util/runtime"
 	"k8s.io/client-go/kubernetes"
@@ -36,6 +38,7 @@ import (
 	"k8s.io/client-go/rest"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/certwatcher"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 	"sigs.k8s.io/controller-runtime/pkg/healthz"
 	"sigs.k8s.io/controller-runtime/pkg/log/zap"
 	"sigs.k8s.io/controller-runtime/pkg/metrics/filters"
@@ -46,6 +49,7 @@ import (
 	"github.com/luizfao/netpol-operator/internal/cluster"
 	"github.com/luizfao/netpol-operator/internal/controller"
 	"github.com/luizfao/netpol-operator/internal/discovery"
+	"github.com/luizfao/netpol-operator/internal/nettest"
 	"github.com/luizfao/netpol-operator/internal/ui"
 	// +kubebuilder:scaffold:imports
 )
@@ -64,6 +68,13 @@ func init() {
 
 // nolint:gocyclo
 func main() {
+	if len(os.Args) > 1 && os.Args[1] == nettest.Command {
+		if err := nettest.Main(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
 	var metricsAddr string
 	var metricsCertPath, metricsCertName, metricsCertKey string
 	var webhookCertPath, webhookCertName, webhookCertKey string
@@ -75,6 +86,7 @@ func main() {
 	var uiNoAuth bool
 	var dataDir string
 	var flowsAddr, flowsCertDir, flowsTokenFile string
+	var policyTests bool
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -104,6 +116,8 @@ func main() {
 			"0 desliga a descoberta de tráfego.")
 	flag.StringVar(&flowsCertDir, "discovery-cert-dir", "", "Diretório com tls.crt e tls.key do receptor de fluxos.")
 	flag.StringVar(&flowsTokenFile, "discovery-token-file", "", "Arquivo com o token exigido de quem envia fluxos.")
+	flag.BoolVar(&policyTests, "enable-policy-tests", false,
+		"Liga os testes de NetworkPolicy (NetworkPolicyTest). Exige as permissões de config/tests.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -236,6 +250,12 @@ func main() {
 		setupLog.Error(err, "unable to create controller", "controller", "NetworkPolicyProfile")
 		os.Exit(1)
 	}
+	if policyTests {
+		if err := setupPolicyTests(mgr, operatorNamespace, discover); err != nil {
+			setupLog.Error(err, "unable to create controller", "controller", "NetworkPolicyTest")
+			os.Exit(1)
+		}
+	}
 	// +kubebuilder:scaffold:builder
 
 	var traffic *discovery.Manager
@@ -256,7 +276,7 @@ func main() {
 		}
 		if err := mgr.Add(&ui.Server{
 			Addr: uiAddr, Client: mgr.GetClient(), Auth: auth,
-			OperatorNamespace: operatorNamespace, Discover: discover, Traffic: traffic,
+			OperatorNamespace: operatorNamespace, Discover: discover, PolicyTests: policyTests, Traffic: traffic,
 		}); err != nil {
 			setupLog.Error(err, "unable to add the web interface to manager")
 			os.Exit(1)
@@ -310,6 +330,32 @@ func addDiscovery(mgr ctrl.Manager, discover func(context.Context) (*cluster.Fac
 		return nil, err
 	}
 	return m, mgr.Add(receiver)
+}
+
+// setupPolicyTests usa nos pods de teste a mesma imagem em que o operador está rodando.
+func setupPolicyTests(
+	mgr ctrl.Manager, ns string, discover func(context.Context) (*cluster.Facts, error),
+) error {
+	host, err := os.Hostname()
+	if err != nil {
+		return err
+	}
+	var self corev1.Pod
+	key := client.ObjectKey{Namespace: ns, Name: host}
+	if err := mgr.GetAPIReader().Get(context.Background(), key, &self); err != nil {
+		return fmt.Errorf("lendo o próprio pod para saber a imagem: %w", err)
+	}
+	i := slices.IndexFunc(self.Spec.Containers, func(c corev1.Container) bool { return c.Name == "manager" })
+	if i < 0 {
+		return fmt.Errorf("o pod %s não tem o container manager", host)
+	}
+	return (&controller.NetworkPolicyTestReconciler{
+		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(),
+		Planner:           nettest.Planner{Reader: mgr.GetAPIReader(), Resolver: net.DefaultResolver, Discover: discover},
+		OperatorNamespace: ns,
+		Image:             self.Spec.Containers[i].Image,
+		PullPolicy:        self.Spec.Containers[i].ImagePullPolicy,
+	}).SetupWithManager(mgr)
 }
 
 // uiAuthorizer só aceita a interface sem autenticação em loopback, para que o flag de

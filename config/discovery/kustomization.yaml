@@ -6,8 +6,7 @@ resources:
 - network_policy.yaml
 - pod_reader_role.yaml
 patches:
-- path: deployment_patch.yaml
 - target:
     kind: Deployment
     name: netpol-operator-controller-manager
-  path: args_patch.yaml
+  path: deployment_patch.yaml

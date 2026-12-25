@@ -1,27 +1,31 @@
-apiVersion: apps/v1
-kind: Deployment
-metadata:
-  name: netpol-operator-controller-manager
-  namespace: netpol-operator-system
-spec:
-  template:
-    spec:
-      containers:
-      - name: manager
-        ports:
-        - name: flows
-          containerPort: 4318
-        volumeMounts:
-        - name: discovery-tls
-          mountPath: /etc/discovery/tls
-          readOnly: true
-        - name: discovery-token
-          mountPath: /etc/discovery/token
-          readOnly: true
-      volumes:
-      - name: discovery-tls
-        secret:
-          secretName: netpol-operator-flows-tls
-      - name: discovery-token
-        secret:
-          secretName: netpol-operator-flows-token # criado por make deploy-openshift-discovery
+# Tudo em um patch por índice: um patch por nome mudaria a ordem dos containers, da qual outros
+# patches dependem. O "manager" é o 1 porque config/openshift põe o oauth-proxy na frente.
+- op: test
+  path: /spec/template/spec/containers/1/name
+  value: manager
+- op: add
+  path: /spec/template/spec/containers/1/args/-
+  value: --discovery-bind-address=:4318
+- op: add
+  path: /spec/template/spec/containers/1/args/-
+  value: --discovery-cert-dir=/etc/discovery/tls
+- op: add
+  path: /spec/template/spec/containers/1/args/-
+  value: --discovery-token-file=/etc/discovery/token/token
+- op: add
+  path: /spec/template/spec/containers/1/ports/-
+  value: {name: flows, containerPort: 4318}
+- op: add
+  path: /spec/template/spec/containers/1/volumeMounts/-
+  value: {name: discovery-tls, mountPath: /etc/discovery/tls, readOnly: true}
+- op: add
+  path: /spec/template/spec/containers/1/volumeMounts/-
+  value: {name: discovery-token, mountPath: /etc/discovery/token, readOnly: true}
+- op: add
+  path: /spec/template/spec/volumes/-
+  value: {name: discovery-tls, secret: {secretName: netpol-operator-flows-tls}}
+- op: add
+  path: /spec/template/spec/volumes/-
+  value: # criado por make deploy-openshift-discovery
+    name: discovery-token
+    secret: {secretName: netpol-operator-flows-token}

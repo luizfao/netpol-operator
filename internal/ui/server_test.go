@@ -41,6 +41,14 @@ user-token,joao,2,time-loja
 // Um kube-apiserver de verdade, com RBAC e tokens, para o teste de permissões valer algo.
 func setup(t *testing.T) (*httptest.Server, client.Client, func(user string, groups ...string) client.Client) {
 	t.Helper()
+	s, as := newServer(t)
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	return srv, s.Client, as
+}
+
+func newServer(t *testing.T) (*Server, func(user string, groups ...string) client.Client) {
+	t.Helper()
 	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
 		t.Skip("KUBEBUILDER_ASSETS ausente; use make test")
 	}
@@ -70,11 +78,8 @@ func setup(t *testing.T) (*httptest.Server, client.Client, func(user string, gro
 		return cl
 	}
 	c := as("")
-	s := &Server{Client: c, Auth: ClusterAuthorizer{Client: kubernetes.NewForConfigOrDie(cfg)},
-		Discover: cluster.Discoverer{Reader: c}.Discover}
-	srv := httptest.NewServer(s.Handler())
-	t.Cleanup(srv.Close)
-	return srv, c, as
+	return &Server{Client: c, Auth: ClusterAuthorizer{Client: kubernetes.NewForConfigOrDie(cfg)},
+		Discover: cluster.Discoverer{Reader: c}.Discover, PolicyTests: true}, as
 }
 
 func must(t *testing.T, err error) {
@@ -131,6 +136,7 @@ func TestPermissions(t *testing.T) {
 		for _, r := range [][3]string{
 			{"GET", "cluster", ""}, {"GET", "profiles", ""}, {"PUT", "profiles/base", profileJSON},
 			{"DELETE", "profiles/base", ""}, {"POST", "profiles/base/namespaces", `{"add":["loja"]}`}, {"POST", "preview", profileJSON},
+			{"GET", "tests", ""}, {"POST", "namespaces/loja/tests", `{}`}, {"DELETE", "namespaces/loja/tests/t", ""},
 		} {
 			if code, body := call(t, srv, "user-token", r[0], r[1], r[2]); code != 403 {
 				t.Errorf("usuário comum em %s %s: %d %s", r[0], r[1], code, body)
@@ -193,6 +199,8 @@ func TestPermissions(t *testing.T) {
 		}
 	})
 
+	t.Run("admin pede, vê e apaga um teste", func(t *testing.T) { testPolicyTests(t, srv) })
+
 	t.Run("a API recusa NetworkPolicy de quem não é admin", func(t *testing.T) {
 		raw, err := os.ReadFile("../../config/admission/networkpolicy_guard.yaml")
 		must(t, err)
@@ -235,6 +243,25 @@ func TestPermissions(t *testing.T) {
 		// O garbage collector precisa apagar as policies de um perfil excluído.
 		must(t, as("system:serviceaccount:kube-system:generic-garbage-collector", "system:masters").Delete(ctx, np("antes")))
 	})
+}
+
+func testPolicyTests(t *testing.T, srv *httptest.Server) {
+	t.Helper()
+	code, body := call(t, srv, "admin-token", "POST", "namespaces/loja/tests", `{"destinations":[{"host":"192.0.2.1","port":443}]}`)
+	var created v1alpha1.NetworkPolicyTest
+	must(t, json.Unmarshal([]byte(body), &created))
+	if code != 200 || created.Annotations[AnnotationRequestedBy] == "" {
+		t.Fatalf("criar: %d %s", code, body)
+	}
+	if _, body = call(t, srv, "admin-token", "GET", "tests", ""); !strings.Contains(body, created.Name) {
+		t.Fatalf("listar: %s", body)
+	}
+	if code, body = call(t, srv, "admin-token", "POST", "namespaces/loja/tests", `{"destinations":[{"host":"a b","port":443}]}`); code != 422 {
+		t.Fatalf("destino inválido: %d %s", code, body)
+	}
+	if code, body = call(t, srv, "admin-token", "DELETE", "namespaces/loja/tests/"+created.Name, ""); code != 200 {
+		t.Fatalf("apagar: %d %s", code, body)
+	}
 }
 
 // O administrador libera um grupo em um namespace, e só nele. A trava já está ativa.

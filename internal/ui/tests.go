@@ -1,0 +1,71 @@
+package ui
+
+import (
+	"net/http"
+	"slices"
+
+	authnv1 "k8s.io/api/authentication/v1"
+	authzv1 "k8s.io/api/authorization/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+
+	"github.com/luizfao/netpol-operator/api/v1alpha1"
+)
+
+const (
+	testResource = "networkpolicytests"
+	// AnnotationRequestedBy guarda quem pediu o teste, já que o objeto é criado pelo operador.
+	AnnotationRequestedBy = "netpol.luizfao.github.io/requested-by"
+)
+
+func (s *Server) requireTests(r *http.Request, u *authnv1.UserInfo, verb, ns string) error {
+	ok, err := s.Auth.Allowed(r.Context(), u, authzv1.ResourceAttributes{
+		Verb: verb, Group: v1alpha1.GroupVersion.Group, Resource: testResource, Namespace: ns})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return &httpError{http.StatusForbidden, "seu usuário não tem permissão de " + verb + " em " + testResource}
+	}
+	return nil
+}
+
+// listTests devolve os testes, do mais novo para o mais antigo. O resultado revela IPs do
+// cluster, então exige permissão no cluster todo.
+func (s *Server) listTests(r *http.Request, u *authnv1.UserInfo) (any, error) {
+	if err := s.requireTests(r, u, "list", ""); err != nil {
+		return nil, err
+	}
+	var l v1alpha1.NetworkPolicyTestList
+	if err := s.Client.List(r.Context(), &l); err != nil {
+		return nil, err
+	}
+	for i := range l.Items {
+		l.Items[i].ManagedFields = nil
+	}
+	slices.SortFunc(l.Items, func(a, b v1alpha1.NetworkPolicyTest) int {
+		return b.CreationTimestamp.Compare(a.CreationTimestamp.Time)
+	})
+	return l.Items, nil
+}
+
+func (s *Server) createTest(r *http.Request, u *authnv1.UserInfo) (any, error) {
+	ns := r.PathValue("namespace")
+	if err := s.requireTests(r, u, "create", ns); err != nil {
+		return nil, err
+	}
+	t := &v1alpha1.NetworkPolicyTest{ObjectMeta: metav1.ObjectMeta{Namespace: ns, GenerateName: "teste-",
+		Annotations: map[string]string{AnnotationRequestedBy: u.Username}}}
+	if err := decode(r.Body, &t.Spec); err != nil {
+		return nil, err
+	}
+	return t, s.Client.Create(r.Context(), t)
+}
+
+func (s *Server) deleteTest(r *http.Request, u *authnv1.UserInfo) (any, error) {
+	ns := r.PathValue("namespace")
+	if err := s.requireTests(r, u, "delete", ns); err != nil {
+		return nil, err
+	}
+	return map[string]bool{"ok": true}, s.Client.Delete(r.Context(),
+		&v1alpha1.NetworkPolicyTest{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: r.PathValue("name")}})
+}

@@ -168,6 +168,9 @@ func (c *Collection) classify(r *Row, f *cluster.Facts) {
 		if within(r.Peer.Name, f.PodNetworks) || within(r.Peer.Name, f.ServiceNetworks) {
 			r.Class = ClassUnknown
 			r.Problem = cmp.Or(r.Problem, "IP interno do cluster sem pod ou Service conhecido.")
+		} else if within(r.Peer.Name, []string{"169.254.0.0/16", "fe80::/10"}) {
+			r.Problem = cmp.Or(r.Problem, "Endereço local do nó. Em nuvens, dá acesso às credenciais dele; "+
+				"se for legítimo, libere-o à mão no perfil.")
 		}
 	case r.Peer.Kind == kindService && r.Peer.Namespace == metav1.NamespaceDefault && r.Peer.Name == "kubernetes":
 		r.Class = ClassAPI

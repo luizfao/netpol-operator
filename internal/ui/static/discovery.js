@@ -33,7 +33,7 @@ function start(ns, { reset = false } = {}) {
   const time = h('select', {}, DURATIONS.map(([v, t]) => h('option', { value: String(v), selected: v === 1440 }, t)));
   const existing = (n) => data.collections.find((c) => c.namespace === n);
   const again = check('Apagar o que já foi coletado e começar do zero', { checked: reset });
-  const showAgain = () => { again.hidden = !existing(which.value); };
+  const showAgain = () => { again.style.display = existing(which.value) ? '' : 'none'; };
   which.addEventListener('change', showAgain);
   showAgain();
   dialog(ns ? `Coletar tráfego de ${ns}` : 'Nova coleta', form(
@@ -41,7 +41,7 @@ function start(ns, { reset = false } = {}) {
     field('Duração', time, 'Escolha um período que inclua rotinas menos frequentes, como fechamentos e backups. O que não acontecer durante a coleta ficará bloqueado pelas policies geradas.'),
     again), 'Iniciar coleta', async () => {
     const target = which.value;
-    const clean = !again.hidden && again.querySelector('input').checked;
+    const clean = !!existing(target) && again.querySelector('input').checked;
     await api('POST', path(target, 'start'), { minutes: +time.value, reset: clean });
     go('discovery', target);
     notice(`Coleta iniciada em ${target}.`);
@@ -95,9 +95,14 @@ function viewCollection(openProfile, ns) {
   const names = h('div');
   const count = h('span', { class: 'app-subtle' });
   const updateCount = () => { count.textContent = `${(current?.rows ?? []).filter(isChosen).length} de ${current?.rows.length ?? 0} conexões serão liberadas`; };
-  const peer = (r) => (r.class === 'pod' || r.peer.namespace
-    ? [workload(r.peer), subtle(r.peer.namespace, r.service && ` · pelo Service ${r.service}`)]
-    : [r.class === 'node' && r.direction === 'ingress' ? CLASSES.node : r.peer.name, subtle(r.class === 'node' && r.direction === 'ingress' ? 'inclui as sondas do kubelet' : CLASSES[r.class])]);
+  const peer = (r) => {
+    if (r.class === 'api' || r.class === 'routes') return [CLASSES[r.class], subtle(r.peer.name)];
+    if (r.class === 'node' && r.direction === 'ingress') return [CLASSES.node, subtle('inclui as sondas do kubelet')];
+    if (r.peer.namespace) return [workload(r.peer), subtle(r.peer.namespace, r.service && ` · pelo Service ${r.service}`)];
+    return [r.peer.name, subtle(CLASSES[r.class])];
+  };
+  // Fora do cluster, o IP já é o nome do outro lado.
+  const ips = (r) => (r.ips.length === 1 && r.ips[0] === r.peer.name ? '—' : `${r.ips.slice(0, 3).join(', ')}${r.ips.length > 3 ? ` e mais ${r.ips.length - 3}` : ''}`);
   const text = (r) => [r.local.name, r.peer.name, r.peer.namespace, r.service, r.port, r.protocol, ...r.ips, ...(r.names ?? [])].join(' ').toLowerCase();
   const list = table({
     label: 'Conexões',
@@ -106,13 +111,13 @@ function viewCollection(openProfile, ns) {
     row: (r) => [
       check('', { 'aria-label': `Liberar ${r.local.name} e ${r.peer.name}, porta ${r.port}`, checked: isChosen(r), disabled: !!r.problem, onchange: (e) => { chosen.set(r.id, e.target.checked); updateCount(); } }),
       r.direction === 'ingress' ? 'Entrada' : 'Saída', workload(r.local), peer(r),
-      `${r.ips.slice(0, 3).join(', ')}${r.ips.length > 3 ? ` e mais ${r.ips.length - 3}` : ''}`,
-      `${r.port}/${r.protocol}`, r.names?.join(', ') || h('span', { class: 'app-subtle' }, '—'),
+      ips(r), `${r.port}/${r.protocol}`, r.names?.join(', ') || h('span', { class: 'app-subtle' }, '—'),
       r.problem ? [label('warning', 'Não exportável'), subtle(r.problem)] : r.answered || r.protocol !== 'TCP' ? label('success', 'Em uso') : label('warning', 'Sem resposta', 'O destino recusou ou algo bloqueou a conexão. Marque só se ela for legítima.'),
       when(r.lastSeen),
     ],
     empty: 'Nenhuma conexão registrada até agora.',
   });
+  list.classList.add('app-traffic');
 
   const act = (action, message) => run(async () => { await api('POST', path(ns, action)); notice(message); await refresh(); });
   const draw = (lastFlow) => {
@@ -145,7 +150,7 @@ function viewCollection(openProfile, ns) {
     const out = await api('POST', path(ns, 'export'), { ids: current.rows.filter(isChosen).map((r) => r.id) });
     const left = current.rows.filter((r) => !isChosen(r)).length;
     dialog(`Policies para ${ns}`, [
-      alert('info', 'Nada foi aplicado ainda', `As policies bloqueiam todo o tráfego do namespace, exceto o que está marcado.${left ? ` ${left} conexão(ões) desmarcada(s) ou não exportável(is) ficarão bloqueadas.` : ''}`),
+      alert('info', 'Nada foi aplicado ainda', `As policies bloqueiam todo o tráfego do namespace, exceto o que está marcado.${left ? ` Conexões desmarcadas ou não exportáveis, que ficarão bloqueadas: ${left}.` : ''}`),
       out.notes.length > 0 && alert('warning', 'Confira antes de aplicar', h('ul', {}, out.notes.map((n) => h('li', {}, n)))),
       yamlView(out.yaml, 'NetworkPolicies geradas'),
       !openProfile && h('p', {}, 'Copie o YAML e aplique com oc apply. Seu acesso permite alterar as policies deste namespace.'),
