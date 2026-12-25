@@ -70,7 +70,7 @@ func setup(t *testing.T) (*httptest.Server, client.Client, func(user string, gro
 	}
 	c := as("")
 	s := &Server{Client: c, Auth: ClusterAuthorizer{Client: kubernetes.NewForConfigOrDie(cfg)},
-		Discover: cluster.Discoverer{Reader: c}.Discover}
+		Discover: cluster.Discoverer{Reader: c}.Discover, PolicyTests: true}
 	srv := httptest.NewServer(s.Handler())
 	t.Cleanup(srv.Close)
 	return srv, c, as
@@ -130,6 +130,7 @@ func TestPermissions(t *testing.T) {
 		for _, r := range [][3]string{
 			{"GET", "cluster", ""}, {"GET", "profiles", ""}, {"PUT", "profiles/base", profileJSON},
 			{"DELETE", "profiles/base", ""}, {"POST", "profiles/base/namespaces", `{"add":["loja"]}`}, {"POST", "preview", profileJSON},
+			{"GET", "tests", ""}, {"POST", "namespaces/loja/tests", `{}`}, {"DELETE", "namespaces/loja/tests/t", ""},
 		} {
 			if code, body := call(t, srv, "user-token", r[0], r[1], r[2]); code != 403 {
 				t.Errorf("usuário comum em %s %s: %d %s", r[0], r[1], code, body)
@@ -189,6 +190,24 @@ func TestPermissions(t *testing.T) {
 		assign(`{"add":["fin*"]}`)
 		if code := assign(`{"remove":["financeiro"]}`); code != 409 {
 			t.Fatalf("retirar um namespace que vem de padrão: %d", code)
+		}
+	})
+
+	t.Run("admin pede, vê e apaga um teste", func(t *testing.T) {
+		code, body := call(t, srv, "admin-token", "POST", "namespaces/loja/tests", `{"destinations":[{"host":"192.0.2.1","port":443}]}`)
+		var created v1alpha1.NetworkPolicyTest
+		must(t, json.Unmarshal([]byte(body), &created))
+		if code != 200 || created.Annotations[AnnotationRequestedBy] == "" {
+			t.Fatalf("criar: %d %s", code, body)
+		}
+		if _, body = call(t, srv, "admin-token", "GET", "tests", ""); !strings.Contains(body, created.Name) {
+			t.Fatalf("listar: %s", body)
+		}
+		if code, body = call(t, srv, "admin-token", "POST", "namespaces/loja/tests", `{"destinations":[{"host":"a b","port":443}]}`); code != 422 {
+			t.Fatalf("destino inválido: %d %s", code, body)
+		}
+		if code, body = call(t, srv, "admin-token", "DELETE", "namespaces/loja/tests/"+created.Name, ""); code != 200 {
+			t.Fatalf("apagar: %d %s", code, body)
 		}
 	})
 

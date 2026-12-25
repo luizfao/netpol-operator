@@ -347,7 +347,8 @@ var _ = Describe("Manager", Ordered, func() {
 
 			By("removing the test pods")
 			Eventually(func(g Gomega) {
-				out, err := exec.Command("kubectl", "get", "pods", "-A", "-l", "netpol.luizfao.github.io/test", "-o", "name").Output()
+				out, err := exec.Command("kubectl", "get", "pods", "-A",
+					"-l", "netpol.luizfao.github.io/test", "-o", "name").Output()
 				g.Expect(err).NotTo(HaveOccurred())
 				g.Expect(string(out)).To(BeEmpty())
 			}).Should(Succeed())

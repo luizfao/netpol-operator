@@ -93,6 +93,41 @@ O operador nunca altera nem apaga uma policy que não criou. Como as policies se
 2. Confira em **Policies em uso** as marcadas como **criada fora do operador**.
 3. Teste a aplicação e então remova as antigas.
 
+## Testar as policies
+
+O teste abre conexões reais a partir de pods temporários e confere se o tráfego segue as NetworkPolicies em vigor no namespace, tenham elas vindo de um perfil ou não.
+
+```yaml
+apiVersion: netpol.luizfao.github.io/v1alpha1
+kind: NetworkPolicyTest
+metadata:
+  name: antes-da-producao
+  namespace: loja-web
+spec:
+  destinations:            # opcional, além dos destinos padrão
+  - {host: registry.redhat.io, port: 443}
+  podLabels: {app: loja}   # opcional, para policies que escolhem pods por label
+```
+
+```sh
+oc get npt -n loja-web
+oc get npt antes-da-producao -n loja-web -o jsonpath='{range .status.checks[*]}{.result}{"\t"}{.expected}{"\t"}{.actual}{"\t"}{.description}{"\t"}{.address}{"\n"}{end}'
+```
+
+Ele testa a saída para o DNS, a API, as rotas, os nós, outro namespace e os destinos que você incluir. Na entrada, testa os pods da aplicação a partir do mesmo namespace e de outro. Leva cerca de um minuto, e os pods são apagados no fim.
+
+| Resultado | Significado |
+|---|---|
+| `Pass` | A conexão passou ou parou, como as policies definem |
+| `Fail` | O tráfego contrariou as policies. Pode ser outra camada, como AdminNetworkPolicy ou EgressFirewall. |
+| `Inconclusive` | O destino também não responde fora do namespace, ou as policies liberam só parte dos endpoints dele |
+
+`Pass` significa que o tráfego segue as policies, não que elas sejam suficientes. Confira também a coluna do esperado: um `Allowed` para a API pode ser exatamente o que você quer fechar.
+
+Com `podLabels`, os pods de teste não recebem tráfego da aplicação: eles nunca ficam prontos. O teste é recusado se um Service enviar tráfego a pods que não estão prontos.
+
+A entrada vinda do router e do monitoramento não é testada. Confira a Route da aplicação à parte.
+
 ## Resolver problemas
 
 Comece pelo status, que tem uma linha por namespace:

@@ -304,7 +304,8 @@ func setupPolicyTests(
 		return err
 	}
 	var self corev1.Pod
-	if err := mgr.GetAPIReader().Get(context.Background(), client.ObjectKey{Namespace: ns, Name: host}, &self); err != nil {
+	key := client.ObjectKey{Namespace: ns, Name: host}
+	if err := mgr.GetAPIReader().Get(context.Background(), key, &self); err != nil {
 		return fmt.Errorf("lendo o próprio pod para saber a imagem: %w", err)
 	}
 	i := slices.IndexFunc(self.Spec.Containers, func(c corev1.Container) bool { return c.Name == "manager" })
