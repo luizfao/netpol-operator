@@ -21,7 +21,7 @@ spec:
       name: Modo
       type: string
     - jsonPath: .status.matchedNamespaces
-      name: Anotados
+      name: Namespaces
       type: integer
     - jsonPath: .status.appliedNamespaces
       name: Aplicados
@@ -36,7 +36,7 @@ spec:
     schema:
       openAPIV3Schema:
         description: NetworkPolicyProfile é um conjunto de NetworkPolicies aplicado
-          aos namespaces anotados.
+          aos namespaces que ele escolhe.
         properties:
           apiVersion:
             description: |-
@@ -61,15 +61,18 @@ spec:
               allowedSystemNamespaces:
                 description: |-
                   Namespaces de sistema (default, openshift, kube-*, openshift-* e o do próprio operador)
-                  em que este perfil pode atuar. Aceita nomes exatos ou prefixos terminados em "*".
-                  Sem estar nesta lista, um namespace de sistema anotado é ignorado e aparece como Blocked.
+                  em que este perfil pode atuar, além de serem escolhidos em namespaces ou pela anotação.
+                  Aceita nomes exatos ou prefixos terminados em "*". Fora desta lista, nada é criado neles.
                 items:
+                  maxLength: 63
+                  pattern: ^(\*|[a-z0-9][-a-z0-9]*\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?)$
                   type: string
                 type: array
                 x-kubernetes-list-type: set
               annotation:
-                default: {}
-                description: Anotação que, presente no namespace, ativa este perfil.
+                description: |-
+                  Ativa o perfil também nos namespaces que tiverem esta anotação. Ausente, a anotação
+                  não tem efeito; "annotation: {}" usa a chave e o valor padrão.
                 properties:
                   key:
                     default: netpol.luizfao.github.io/profile
@@ -96,6 +99,17 @@ spec:
                 - Enforce
                 - DryRun
                 type: string
+              namespaces:
+                description: |-
+                  Namespaces em que o perfil vale: nomes exatos ou prefixos terminados em "*".
+                  "*" sozinho vale para todos os que não são de sistema.
+                items:
+                  maxLength: 63
+                  pattern: ^(\*|[a-z0-9][-a-z0-9]*\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?)$
+                  type: string
+                maxItems: 1000
+                type: array
+                x-kubernetes-list-type: set
               policies:
                 description: NetworkPolicies do perfil.
                 items:
@@ -700,7 +714,7 @@ spec:
                 - type
                 x-kubernetes-list-type: map
               matchedNamespaces:
-                description: Quantos namespaces têm a anotação do perfil.
+                description: Quantos namespaces existentes o perfil escolhe.
                 format: int32
                 type: integer
               namespaces:

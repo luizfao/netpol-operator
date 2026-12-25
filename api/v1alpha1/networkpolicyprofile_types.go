@@ -23,7 +23,7 @@ const (
 	ModeDryRun ProfileMode = "DryRun"
 )
 
-// AnnotationTrigger identifica a anotação que liga um namespace ao perfil.
+// AnnotationTrigger permite ativar o perfil por uma anotação no namespace.
 type AnnotationTrigger struct {
 	// Chave da anotação.
 	// +kubebuilder:default="netpol.luizfao.github.io/profile"
@@ -108,10 +108,19 @@ type NetworkPolicyProfileSpec struct {
 	// +optional
 	Description string `json:"description,omitempty"`
 
-	// Anotação que, presente no namespace, ativa este perfil.
-	// +kubebuilder:default={}
+	// Namespaces em que o perfil vale: nomes exatos ou prefixos terminados em "*".
+	// "*" sozinho vale para todos os que não são de sistema.
+	// +kubebuilder:validation:MaxItems=1000
+	// +kubebuilder:validation:items:MaxLength=63
+	// +kubebuilder:validation:items:Pattern=`^(\*|[a-z0-9][-a-z0-9]*\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?)$`
+	// +listType=set
 	// +optional
-	Annotation AnnotationTrigger `json:"annotation,omitempty"`
+	Namespaces []string `json:"namespaces,omitempty"`
+
+	// Ativa o perfil também nos namespaces que tiverem esta anotação. Ausente, a anotação
+	// não tem efeito; "annotation: {}" usa a chave e o valor padrão.
+	// +optional
+	Annotation *AnnotationTrigger `json:"annotation,omitempty"`
 
 	// Enforce aplica as policies; DryRun só relata no status o que seria feito.
 	// +kubebuilder:default=Enforce
@@ -119,8 +128,10 @@ type NetworkPolicyProfileSpec struct {
 	Mode ProfileMode `json:"mode,omitempty"`
 
 	// Namespaces de sistema (default, openshift, kube-*, openshift-* e o do próprio operador)
-	// em que este perfil pode atuar. Aceita nomes exatos ou prefixos terminados em "*".
-	// Sem estar nesta lista, um namespace de sistema anotado é ignorado e aparece como Blocked.
+	// em que este perfil pode atuar, além de serem escolhidos em namespaces ou pela anotação.
+	// Aceita nomes exatos ou prefixos terminados em "*". Fora desta lista, nada é criado neles.
+	// +kubebuilder:validation:items:MaxLength=63
+	// +kubebuilder:validation:items:Pattern=`^(\*|[a-z0-9][-a-z0-9]*\*|[a-z0-9]([-a-z0-9]*[a-z0-9])?)$`
 	// +listType=set
 	// +optional
 	AllowedSystemNamespaces []string `json:"allowedSystemNamespaces,omitempty"`
@@ -143,6 +154,8 @@ const (
 	StateDryRun NamespaceState = "DryRun"
 	// StateBlocked: namespace de sistema não liberado no perfil.
 	StateBlocked NamespaceState = "Blocked"
+	// StateNotFound: o perfil cita um namespace que não existe; vale assim que ele for criado.
+	StateNotFound NamespaceState = "NotFound"
 	// StateConflict: já existe uma NetworkPolicy com o mesmo nome que não é do operador.
 	StateConflict NamespaceState = "Conflict"
 	// StateError: a API recusou alguma policy; nada foi alterado no namespace.
@@ -161,7 +174,7 @@ type NamespaceStatus struct {
 type NetworkPolicyProfileStatus struct {
 	// +optional
 	ObservedGeneration int64 `json:"observedGeneration,omitempty"`
-	// Quantos namespaces têm a anotação do perfil.
+	// Quantos namespaces existentes o perfil escolhe.
 	// +optional
 	MatchedNamespaces int32 `json:"matchedNamespaces"`
 	// Em quantos deles as policies estão em dia.
@@ -181,13 +194,13 @@ type NetworkPolicyProfileStatus struct {
 // +kubebuilder:subresource:status
 // +kubebuilder:resource:scope=Cluster,shortName=npp
 // +kubebuilder:printcolumn:name="Modo",type=string,JSONPath=`.spec.mode`
-// +kubebuilder:printcolumn:name="Anotados",type=integer,JSONPath=`.status.matchedNamespaces`
+// +kubebuilder:printcolumn:name="Namespaces",type=integer,JSONPath=`.status.matchedNamespaces`
 // +kubebuilder:printcolumn:name="Aplicados",type=integer,JSONPath=`.status.appliedNamespaces`
 // +kubebuilder:printcolumn:name="Pronto",type=string,JSONPath=`.status.conditions[?(@.type=="Ready")].status`
 // +kubebuilder:printcolumn:name="Idade",type=date,JSONPath=`.metadata.creationTimestamp`
 // +kubebuilder:validation:XValidation:rule="self.metadata.name.size() <= 63",message="o nome do perfil deve ter no máximo 63 caracteres"
 
-// NetworkPolicyProfile é um conjunto de NetworkPolicies aplicado aos namespaces anotados.
+// NetworkPolicyProfile é um conjunto de NetworkPolicies aplicado aos namespaces que ele escolhe.
 type NetworkPolicyProfile struct {
 	metav1.TypeMeta   `json:",inline"`
 	metav1.ObjectMeta `json:"metadata,omitempty"`

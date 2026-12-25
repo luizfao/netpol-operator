@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"maps"
 	"sort"
+	"strings"
 	"time"
 
 	corev1 "k8s.io/api/core/v1"
@@ -42,7 +43,7 @@ const (
 	clusterRefresh = 10 * time.Minute
 )
 
-// NetworkPolicyProfileReconciler aplica cada perfil aos namespaces anotados.
+// NetworkPolicyProfileReconciler aplica cada perfil aos namespaces que ele escolhe.
 type NetworkPolicyProfileReconciler struct {
 	client.Client
 	Scheme *runtime.Scheme
@@ -56,7 +57,7 @@ type NetworkPolicyProfileReconciler struct {
 // +kubebuilder:rbac:groups=netpol.luizfao.github.io,resources=networkpolicyprofiles/status,verbs=get;update;patch
 // +kubebuilder:rbac:groups=netpol.luizfao.github.io,resources=networkpolicyprofiles/finalizers,verbs=update
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;patch
+// +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch
 
 // Reconcile leva todos os namespaces do perfil ao estado desejado.
 func (r *NetworkPolicyProfileReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -93,17 +94,23 @@ func (r *NetworkPolicyProfileReconciler) Reconcile(ctx context.Context, req ctrl
 		statuses []v1alpha1.NamespaceStatus
 		errs     []error
 		targets  = map[string]bool{}
+		existing = map[string]bool{}
 	)
 	for i := range namespaces.Items {
 		ns := &namespaces.Items[i]
+		existing[ns.Name] = true
 		if !ns.DeletionTimestamp.IsZero() {
 			targets[ns.Name] = true // o próprio namespace está levando as policies embora
 			continue
 		}
-		if !profile.Matches(&p, ns) {
+		match := profile.Matches(&p, ns)
+		if match == profile.NoMatch {
 			continue
 		}
 		if profile.IsSystem(ns.Name, r.OperatorNamespace) && !profile.SystemAllowed(&p, ns.Name) {
+			if match == profile.ByPrefix {
+				continue // "*" quer dizer as aplicações; só avisa quando o namespace foi citado
+			}
 			statuses = append(statuses, v1alpha1.NamespaceStatus{
 				Name: ns.Name, State: v1alpha1.StateBlocked,
 				Message: "namespace de sistema: inclua-o em spec.allowedSystemNamespaces para liberar",
@@ -123,7 +130,15 @@ func (r *NetworkPolicyProfileReconciler) Reconcile(ctx context.Context, req ctrl
 		}
 	}
 
-	// Namespaces que deixaram de usar o perfil (anotação removida ou liberação retirada).
+	for _, name := range p.Spec.Namespaces {
+		if !strings.HasSuffix(name, "*") && !existing[name] {
+			statuses = append(statuses, v1alpha1.NamespaceStatus{
+				Name: name, State: v1alpha1.StateNotFound, Message: "o namespace não existe; o perfil vale assim que ele for criado",
+			})
+		}
+	}
+
+	// Namespaces que o perfil deixou de escolher ou de poder usar.
 	if p.Spec.Mode != v1alpha1.ModeDryRun {
 		for ns, list := range owned {
 			if targets[ns] {
@@ -278,21 +293,24 @@ func (r *NetworkPolicyProfileReconciler) updateStatus(ctx context.Context, p *v1
 	before := p.DeepCopy()
 	p.Status.ObservedGeneration = p.Generation
 	p.Status.Namespaces = statuses
-	p.Status.MatchedNamespaces = int32(len(statuses))
+	p.Status.MatchedNamespaces = 0
 	p.Status.AppliedNamespaces = 0
 	problems := 0
 	for _, s := range statuses {
+		if s.State != v1alpha1.StateNotFound {
+			p.Status.MatchedNamespaces++
+		}
 		switch s.State {
 		case v1alpha1.StateApplied:
 			p.Status.AppliedNamespaces++
-		case v1alpha1.StateDryRun:
+		case v1alpha1.StateDryRun, v1alpha1.StateNotFound:
 		default:
 			problems++
 		}
 	}
 	cond := metav1.Condition{
 		Type: "Ready", Status: metav1.ConditionTrue, Reason: "Synced",
-		Message: "perfil em dia em todos os namespaces anotados", ObservedGeneration: p.Generation,
+		Message: "perfil em dia em todos os namespaces escolhidos", ObservedGeneration: p.Generation,
 	}
 	switch {
 	case problems > 0:
@@ -322,7 +340,7 @@ func (r *NetworkPolicyProfileReconciler) profilesForNamespace(ctx context.Contex
 	}
 	var reqs []reconcile.Request
 	for i := range list.Items {
-		if profile.Matches(&list.Items[i], ns) {
+		if profile.Matches(&list.Items[i], ns) != profile.NoMatch {
 			reqs = append(reqs, reconcile.Request{NamespacedName: types.NamespacedName{Name: list.Items[i].Name}})
 		}
 	}

@@ -5,9 +5,10 @@ Cada arquivo registra uma decisão, o motivo e o que se perde com ela. Para muda
 | Nº | Decisão | Situação |
 |---|---|---|
 | [0001](0001-operador-proprio-em-go.md) | Construir um operador próprio, em Go com Operator SDK, sem Kyverno | Aceita |
-| [0002](0002-perfil-e-anotacao.md) | Perfil como recurso de cluster, ativado por anotação no namespace | Aceita |
+| [0002](0002-perfil-e-anotacao.md) | Perfil como recurso de cluster, ativado por anotação no namespace | Substituída em parte pela 0008 |
 | [0003](0003-ips-descobertos-pelo-operador.md) | O operador descobre os IPs do cluster | Aceita |
 | [0004](0004-namespaces-de-sistema.md) | Namespaces de sistema exigem liberação explícita | Aceita |
 | [0005](0005-controle-de-acesso.md) | Controle de acesso com RBAC e ValidatingAdmissionPolicy | Aceita |
 | [0006](0006-interface-no-operador.md) | Interface embutida no operador, com o RBAC de quem a usa | Aceita |
 | [0007](0007-aplicacao-por-namespace.md) | Validar tudo antes de alterar um namespace | Aceita |
+| [0008](0008-namespaces-no-perfil.md) | O perfil lista os namespaces em que vale | Aceita |

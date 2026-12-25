@@ -1,6 +1,6 @@
 # netpol-operator
 
-Operador para OpenShift que aplica NetworkPolicies a partir de perfis. Você descreve um perfil uma vez e anota os namespaces que devem segui-lo; o operador cria as policies, desfaz alterações manuais e as remove quando a anotação sai.
+Operador para OpenShift que aplica NetworkPolicies a partir de perfis. O perfil reúne as policies e a lista de namespaces em que elas valem. O operador as cria, desfaz alterações manuais e as remove quando o namespace sai da lista. Os namespaces das aplicações não são alterados.
 
 ```yaml
 apiVersion: netpol.luizfao.github.io/v1alpha1
@@ -8,6 +8,7 @@ kind: NetworkPolicyProfile
 metadata:
   name: isolamento-padrao
 spec:
+  namespaces: [loja-web, financeiro-*]
   policies:
   - name: saida
     spec:
@@ -15,10 +16,6 @@ spec:
       policyTypes: [Egress]
     clusterEgress:
     - type: ExternalNetworks   # 0.0.0.0/0 menos pods, Services, nós e API deste cluster
-```
-
-```sh
-oc annotate namespace minha-app netpol.luizfao.github.io/profile=isolamento-padrao
 ```
 
 O que ele faz além de copiar policies:

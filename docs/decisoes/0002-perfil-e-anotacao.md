@@ -1,6 +1,6 @@
 # 0002: Perfil de cluster, ativado por anotação
 
-2026-12-25. Aceita.
+2026-12-25. Substituída em parte pela [0008](0008-namespaces-no-perfil.md): a anotação deixou de ser a forma principal de ativar um perfil. O restante continua valendo.
 
 ## Contexto
 
@@ -18,4 +18,4 @@ Um mesmo conjunto de policies vale para vários namespaces, e o administrador pr
 
 - Quem conhece NetworkPolicy já sabe escrever um perfil.
 - Excluir o perfil remove as policies mesmo com o operador parado, porque quem limpa é o garbage collector do Kubernetes. Os namespaces voltam a ficar abertos.
-- Uma anotação com nome errado não gera erro no namespace. A interface aponta esses casos.
+- Uma anotação com nome errado não gera erro no namespace.

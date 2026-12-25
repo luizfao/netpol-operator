@@ -21,6 +21,7 @@ import (
 	networkingv1 "k8s.io/api/networking/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/util/retry"
 	"sigs.k8s.io/controller-runtime/pkg/client"
 	logf "sigs.k8s.io/controller-runtime/pkg/log"
 	"sigs.k8s.io/yaml"
@@ -89,8 +90,7 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("GET /api/profiles", s.api(s.listProfiles))
 	mux.Handle("PUT /api/profiles/{name}", s.api(s.saveProfile))
 	mux.Handle("DELETE /api/profiles/{name}", s.api(s.deleteProfile))
-	mux.Handle("PUT /api/namespaces/{name}/profiles/{profile}", s.api(s.assign(true)))
-	mux.Handle("DELETE /api/namespaces/{name}/profiles/{profile}", s.api(s.assign(false)))
+	mux.Handle("POST /api/profiles/{name}/namespaces", s.api(s.assign))
 	mux.Handle("POST /api/preview", s.api(s.preview))
 	mux.Handle("POST /api/yaml/render", s.api(renderYAML))
 	mux.Handle("POST /api/yaml/parse", s.api(parseYAML))
@@ -161,7 +161,6 @@ func (s *Server) me(r *http.Request, u *authnv1.UserInfo) (any, error) {
 	admin := true
 	for _, a := range []authzv1.ResourceAttributes{
 		{Verb: "update", Group: v1alpha1.GroupVersion.Group, Resource: profileResource},
-		{Verb: "patch", Resource: "namespaces"},
 		{Verb: "list", Resource: "nodes"},
 		{Verb: "list", Resource: "services"},
 	} {
@@ -363,39 +362,52 @@ func (s *Server) deleteProfile(r *http.Request, u *authnv1.UserInfo) (any, error
 	return map[string]bool{"ok": true}, s.Client.Delete(r.Context(), &v1alpha1.NetworkPolicyProfile{ObjectMeta: metav1.ObjectMeta{Name: name}})
 }
 
-// assign põe ou tira o perfil da anotação do namespace, preservando os outros perfis.
-func (s *Server) assign(add bool) apiFunc {
-	return func(r *http.Request, u *authnv1.UserInfo) (any, error) {
-		ctx := r.Context()
-		if err := s.require(ctx, u, "patch", "", "namespaces", r.PathValue("name")); err != nil {
-			return nil, err
-		}
-		var p v1alpha1.NetworkPolicyProfile
-		if err := s.Client.Get(ctx, client.ObjectKey{Name: r.PathValue("profile")}, &p); err != nil {
-			return nil, err
-		}
-		var ns corev1.Namespace
-		if err := s.Client.Get(ctx, client.ObjectKey{Name: r.PathValue("name")}, &ns); err != nil {
-			return nil, err
-		}
-		key, value := profile.Trigger(&p)
-		before := ns.DeepCopy()
-		values := slices.DeleteFunc(profile.Values(ns.Annotations[key]), func(v string) bool { return v == value })
-		if add {
-			values = append(values, value)
-		}
-		if ns.Annotations == nil {
-			ns.Annotations = map[string]string{}
-		}
-		if len(values) == 0 {
-			delete(ns.Annotations, key)
-		} else {
-			ns.Annotations[key] = strings.Join(values, ",")
-		}
-		// Trava otimista: duas pessoas mudando perfis do mesmo namespace não se sobrescrevem.
-		patch := client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})
-		return map[string]bool{"ok": true}, s.Client.Patch(ctx, &ns, patch)
+// assign inclui ou retira namespaces da lista do perfil. Os namespaces não são alterados.
+func (s *Server) assign(r *http.Request, u *authnv1.UserInfo) (any, error) {
+	ctx, name := r.Context(), r.PathValue("name")
+	if err := s.require(ctx, u, "update", v1alpha1.GroupVersion.Group, profileResource, name); err != nil {
+		return nil, err
 	}
+	var in struct {
+		Add    []string `json:"add"`
+		Remove []string `json:"remove"`
+		// AllowSystem libera também os namespaces de sistema incluídos.
+		AllowSystem bool `json:"allowSystem"`
+	}
+	if err := decode(r.Body, &in); err != nil {
+		return nil, err
+	}
+	return map[string]bool{"ok": true}, retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		var p v1alpha1.NetworkPolicyProfile
+		if err := s.Client.Get(ctx, client.ObjectKey{Name: name}, &p); err != nil {
+			return err
+		}
+		for _, n := range in.Remove {
+			drop := func(v string) bool { return v == n }
+			p.Spec.Namespaces = slices.DeleteFunc(p.Spec.Namespaces, drop)
+			p.Spec.AllowedSystemNamespaces = slices.DeleteFunc(p.Spec.AllowedSystemNamespaces, drop)
+			var ns corev1.Namespace
+			if err := s.Client.Get(ctx, client.ObjectKey{Name: n}, &ns); client.IgnoreNotFound(err) != nil {
+				return err
+			}
+			ns.Name = n
+			switch profile.Matches(&p, &ns) {
+			case profile.ByPrefix:
+				return &httpError{http.StatusConflict, n + " é escolhido por um prefixo do perfil; edite a lista de namespaces dele"}
+			case profile.ByAnnotation:
+				return &httpError{http.StatusConflict, n + " é escolhido pela anotação do namespace; retire-a de lá"}
+			}
+		}
+		for _, n := range in.Add {
+			if !slices.Contains(p.Spec.Namespaces, n) {
+				p.Spec.Namespaces = append(p.Spec.Namespaces, n)
+			}
+			if in.AllowSystem && profile.IsSystem(n, s.OperatorNamespace) && !profile.SystemAllowed(&p, n) {
+				p.Spec.AllowedSystemNamespaces = append(p.Spec.AllowedSystemNamespaces, n)
+			}
+		}
+		return s.Client.Update(ctx, &p)
+	})
 }
 
 func renderYAML(r *http.Request, _ *authnv1.UserInfo) (any, error) {

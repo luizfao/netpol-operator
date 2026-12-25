@@ -24,20 +24,17 @@ oc -n netpol-operator-system rollout status deployment/netpol-operator-controlle
 ## 2. Crie um perfil em simulação
 
 ```sh
+oc create namespace teste-netpol
 oc apply -f config/samples/isolamento-padrao.yaml
 ```
 
-O exemplo vem com `mode: DryRun`: nada é alterado no cluster.
+O exemplo vale para o namespace `teste-netpol` e vem com `mode: DryRun`: nada é alterado no cluster.
 
-## 3. Anote um namespace
+## 3. Veja o que seria feito
 
 ```sh
-oc create namespace teste-netpol
-oc annotate namespace teste-netpol netpol.luizfao.github.io/profile=isolamento-padrao
 oc get npp isolamento-padrao -o jsonpath='{.status.namespaces}'
 ```
-
-O status mostra o que seria feito:
 
 ```json
 [{"message":"criaria 2, atualizaria 0 e removeria 0 policies","name":"teste-netpol","state":"DryRun"}]
@@ -66,10 +63,10 @@ isolamento-padrao.saida     <none>
 
 ## 5. Desfaça
 
-Retirar a anotação remove as policies:
+Retirar o namespace da lista remove as policies dele:
 
 ```sh
-oc annotate namespace teste-netpol netpol.luizfao.github.io/profile-
+oc patch npp isolamento-padrao --type=merge -p '{"spec":{"namespaces":[]}}'
 ```
 
 A seguir: [criar seus próprios perfis](uso.md).

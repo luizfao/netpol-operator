@@ -1,5 +1,5 @@
 # Para delegar a gestão de rede sem dar cluster-admin. Quem tem este papel edita perfis,
-# aplica-os a namespaces e passa pela trava de NetworkPolicies.
+# escolhe os namespaces deles e passa pela trava de NetworkPolicies.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -12,8 +12,5 @@ rules:
   resources: ["networkpolicies"]
   verbs: ["get", "list", "watch", "create", "update", "patch", "delete"]
 - apiGroups: [""]
-  resources: ["namespaces"]
-  verbs: ["get", "list", "watch", "patch"]
-- apiGroups: [""]
-  resources: ["nodes", "services"]
+  resources: ["namespaces", "nodes", "services"]
   verbs: ["get", "list", "watch"]

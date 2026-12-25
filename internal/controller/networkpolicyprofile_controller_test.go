@@ -43,7 +43,7 @@ var _ = Describe("NetworkPolicyProfile", func() {
 
 	newProfile := func(policies ...v1alpha1.PolicyTemplate) *v1alpha1.NetworkPolicyProfile {
 		return &v1alpha1.NetworkPolicyProfile{ObjectMeta: metav1.ObjectMeta{Name: id},
-			Spec: v1alpha1.NetworkPolicyProfileSpec{Policies: policies}}
+			Spec: v1alpha1.NetworkPolicyProfileSpec{Policies: policies, Annotation: &v1alpha1.AnnotationTrigger{}}}
 	}
 	newNamespace := func(name string, annotated bool) {
 		ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: name}}
@@ -118,6 +118,41 @@ var _ = Describe("NetworkPolicyProfile", func() {
 		Eventually(names(ns), wait, tick).Should(ConsistOf(id + ".default-deny"))
 		annotate(ns, "")
 		Eventually(names(ns), wait, tick).Should(BeEmpty())
+	})
+
+	It("usa a lista de namespaces do perfil sem tocar neles", func() {
+		newNamespace(id+"-web", false)
+		newNamespace(id+"-outro", false)
+		newNamespace("openshift-"+id, false)
+		p := newProfile(denyAll)
+		p.Spec.Annotation = nil
+		p.Spec.Namespaces = []string{id + "-web", id + "-futuro", "openshift-" + id}
+		Expect(k8sClient.Create(ctx, p)).To(Succeed())
+		Eventually(names(id+"-web"), wait, tick).Should(HaveLen(1))
+		Eventually(state(id+"-futuro"), wait, tick).Should(Equal(v1alpha1.StateNotFound))
+		Expect(state("openshift-" + id)()).To(Equal(v1alpha1.StateBlocked))
+		Expect(names(id + "-outro")()).To(BeEmpty())
+
+		newNamespace(id+"-futuro", false)
+		Eventually(names(id+"-futuro"), wait, tick).Should(HaveLen(1))
+
+		mutate(func(p *v1alpha1.NetworkPolicyProfile) { p.Spec.Namespaces = []string{id + "-o*", "openshift-*"} })
+		Eventually(names(id+"-outro"), wait, tick).Should(HaveLen(1))
+		Eventually(names(id+"-web"), wait, tick).Should(BeEmpty())
+		Expect(names("openshift-" + id)()).To(BeEmpty()) // prefixo não libera sistema
+		Eventually(state("openshift-"+id), wait, tick).Should(BeEmpty())
+
+		var ns corev1.Namespace
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: id + "-outro"}, &ns)).To(Succeed())
+		Expect(ns.Annotations).To(BeEmpty())
+	})
+
+	It("ignora a anotação quando o perfil não a usa", func() {
+		newNamespace(id+"-a", true)
+		p := newProfile(denyAll)
+		p.Spec.Annotation = nil
+		Expect(k8sClient.Create(ctx, p)).To(Succeed())
+		Consistently(names(id+"-a"), time.Second, tick).Should(BeEmpty())
 	})
 
 	It("propaga mudanças do perfil e remove policies que saíram dele", func() {

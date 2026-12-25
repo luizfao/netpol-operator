@@ -17,21 +17,39 @@ Mude o modo para `Enforce` depois de conferir o status e a aba **Policies neste 
 
 ## Aplicar a um grupo de namespaces
 
-Todo namespace com a anotação do perfil recebe as policies dele:
+Liste no perfil os namespaces em que ele vale. Nada muda nos namespaces:
 
-```sh
-oc annotate namespace loja-web loja-api netpol.luizfao.github.io/profile=isolamento-padrao
+```yaml
+spec:
+  namespaces:
+  - loja-web
+  - financeiro-*   # todos que começam com "financeiro-", inclusive os futuros
 ```
 
-Um namespace pode usar vários perfis, separados por vírgula. NetworkPolicies se somam: o que um perfil libera, outro não consegue fechar.
+`"*"` sozinho vale para todos os namespaces que não são de sistema. Um nome que ainda não existe aparece como `NotFound` e recebe as policies assim que for criado.
 
-```sh
-oc annotate namespace loja-web --overwrite netpol.luizfao.github.io/profile=isolamento-padrao,acesso-redis
+Na interface, a aba **Namespaces** inclui ou retira vários de uma vez da lista do perfil.
+
+Um namespace pode estar em vários perfis. NetworkPolicies se somam: o que um perfil libera, outro não consegue fechar.
+
+### Ativar também por anotação
+
+Opcional, para quem prefere escolher o perfil no manifesto do namespace. Ligue no perfil:
+
+```yaml
+spec:
+  annotation: {}
 ```
 
-Na interface, a aba **Namespaces** faz o mesmo para vários de uma vez e preserva os outros perfis.
+E anote o namespace, com um ou mais perfis separados por vírgula:
 
-Excluir um perfil remove as policies dele de todos os namespaces, que ficam sem essas restrições.
+```sh
+oc annotate namespace loja-api netpol.luizfao.github.io/profile=isolamento-padrao
+```
+
+### Retirar
+
+Tirar o namespace da lista remove as policies que o perfil criou nele. Excluir um perfil remove as policies dele de todos os namespaces, que ficam sem essas restrições.
 
 ## Liberar destinos de saída
 
@@ -50,14 +68,15 @@ Se a rede dos nós também tiver bancos ou outros servidores que as aplicações
 
 ## Namespaces de sistema
 
-`default`, `openshift`, `openshift-*`, `kube-*` e o namespace do operador só recebem policies se o perfil os liberar:
+`default`, `openshift`, `openshift-*`, `kube-*` e o namespace do operador só recebem policies se estiverem em duas listas do perfil:
 
 ```yaml
 spec:
+  namespaces: [openshift-gitops]
   allowedSystemNamespaces: [openshift-gitops]
 ```
 
-Sem isso, o namespace anotado aparece como `Blocked` e nada é criado nele. Antes de liberar um deles:
+Se faltar a segunda lista, o namespace aparece como `Blocked` e nada é criado nele. Prefixos como `*` nunca alcançam namespaces de sistema não liberados. Antes de liberar um deles:
 
 - Mantenha o perfil em `DryRun` até conferir as policies geradas.
 - Pods em host network, como os do etcd e do kube-apiserver, não são afetados por NetworkPolicy.
@@ -85,10 +104,11 @@ oc get npp NOME -o jsonpath='{range .status.namespaces[*]}{.name}{"\t"}{.state}{
 | `Applied` | As policies estão em dia | Nada |
 | `DryRun` | O perfil está em simulação | Mude `mode` para `Enforce` quando quiser aplicar |
 | `Blocked` | Namespace de sistema não liberado | Veja [Namespaces de sistema](#namespaces-de-sistema) |
+| `NotFound` | O perfil cita um namespace que não existe | Corrija o nome, ou crie o namespace |
 | `Conflict` | Já existe uma policy com o mesmo nome, criada por outra pessoa | Renomeie uma das duas. O operador tenta de novo a cada 5 minutos. |
 | `Error` | Uma policy é inválida ou a descoberta de IPs falhou | Leia a mensagem. As policies que já existiam continuam como estavam. |
 
-**O namespace está anotado e não aparece no status.** O valor da anotação não corresponde a nenhum perfil. A aba **Namespaces** mostra "perfil não existe".
+**O namespace está anotado e não aparece no status.** O perfil não tem `spec.annotation`, ou o valor da anotação é diferente do nome dele.
 
 **A aplicação parou de resolver nomes.** Falta liberar o DNS na saída. A interface avisa quando isso acontece.
 

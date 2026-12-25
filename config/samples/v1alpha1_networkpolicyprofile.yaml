@@ -1,6 +1,5 @@
-# Menor perfil possível, com anotação própria e um namespace de sistema liberado.
-#
-# Ative com: oc annotate namespace <namespace> exemplo.com/rede=fechada
+# Um namespace de sistema, que precisa estar nas duas listas, e a ativação opcional por anotação:
+# oc annotate namespace <namespace> exemplo.com/rede=fechada
 apiVersion: netpol.luizfao.github.io/v1alpha1
 kind: NetworkPolicyProfile
 metadata:
@@ -11,6 +10,8 @@ spec:
   annotation:
     key: exemplo.com/rede
     value: fechada
+  namespaces:
+  - openshift-gitops
   allowedSystemNamespaces:
   - openshift-gitops
   policies:

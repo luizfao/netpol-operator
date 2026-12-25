@@ -4,7 +4,7 @@
 
 ## Contexto
 
-A interface precisa ler o cluster inteiro para sugerir destinos e gravar perfis e anotações. Ela não pode virar um atalho para quem não tem essas permissões.
+A interface precisa ler o cluster inteiro para sugerir destinos e gravar perfis. Ela não pode virar um atalho para quem não tem essas permissões.
 
 ## Decisão
 

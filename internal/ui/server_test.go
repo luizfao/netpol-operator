@@ -129,7 +129,7 @@ func TestPermissions(t *testing.T) {
 		}
 		for _, r := range [][3]string{
 			{"GET", "cluster", ""}, {"GET", "profiles", ""}, {"PUT", "profiles/base", profileJSON},
-			{"DELETE", "profiles/base", ""}, {"PUT", "namespaces/loja/profiles/base", ""}, {"POST", "preview", profileJSON},
+			{"DELETE", "profiles/base", ""}, {"POST", "profiles/base/namespaces", `{"add":["loja"]}`}, {"POST", "preview", profileJSON},
 		} {
 			if code, body := call(t, srv, "user-token", r[0], r[1], r[2]); code != 403 {
 				t.Errorf("usuário comum em %s %s: %d %s", r[0], r[1], code, body)
@@ -169,21 +169,26 @@ func TestPermissions(t *testing.T) {
 		if code, body := call(t, srv, "admin-token", "PUT", "profiles/base", bad); code != 422 {
 			t.Fatalf("CIDR inválido: %d %s", code, body)
 		}
-		var ns corev1.Namespace
-		get := func() string {
-			must(t, c.Get(ctx, client.ObjectKey{Name: "loja"}, &ns))
-			return ns.Annotations["netpol.luizfao.github.io/profile"]
+		get := func() v1alpha1.NetworkPolicyProfileSpec {
+			var p v1alpha1.NetworkPolicyProfile
+			must(t, c.Get(ctx, client.ObjectKey{Name: "base"}, &p))
+			return p.Spec
 		}
-		must(t, c.Get(ctx, client.ObjectKey{Name: "loja"}, &ns))
-		ns.Annotations = map[string]string{"netpol.luizfao.github.io/profile": "outro"}
-		must(t, c.Update(ctx, &ns))
-		call(t, srv, "admin-token", "PUT", "namespaces/loja/profiles/base", "")
-		if got := get(); got != "outro,base" {
-			t.Fatalf("anotação %q", got)
+		assign := func(body string) int {
+			code, _ := call(t, srv, "admin-token", "POST", "profiles/base/namespaces", body)
+			return code
 		}
-		call(t, srv, "admin-token", "DELETE", "namespaces/loja/profiles/base", "")
-		if got := get(); got != "outro" {
-			t.Fatalf("anotação %q", got)
+		assign(`{"add":["loja","kube-public"],"allowSystem":true}`)
+		if s := get(); !slices.Equal(s.Namespaces, []string{"loja", "kube-public"}) || !slices.Equal(s.AllowedSystemNamespaces, []string{"kube-public"}) {
+			t.Fatalf("depois de incluir: %+v", s)
+		}
+		assign(`{"remove":["kube-public"]}`)
+		if s := get(); !slices.Equal(s.Namespaces, []string{"loja"}) || len(s.AllowedSystemNamespaces) != 0 {
+			t.Fatalf("depois de retirar: %+v", s)
+		}
+		assign(`{"add":["fin*"]}`)
+		if code := assign(`{"remove":["financeiro"]}`); code != 409 {
+			t.Fatalf("retirar um namespace que vem de prefixo: %d", code)
 		}
 	})
 

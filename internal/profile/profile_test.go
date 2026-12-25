@@ -11,25 +11,33 @@ import (
 )
 
 func TestMatches(t *testing.T) {
-	custom := v1alpha1.AnnotationTrigger{Key: "empresa.io/rede", Value: "restrita"}
+	std := &v1alpha1.AnnotationTrigger{}
+	custom := &v1alpha1.AnnotationTrigger{Key: "empresa.io/rede", Value: "restrita"}
 	cases := []struct {
 		name        string
-		trigger     v1alpha1.AnnotationTrigger
+		namespaces  []string
+		trigger     *v1alpha1.AnnotationTrigger
 		annotations map[string]string
-		want        bool
+		want        Match
 	}{
-		{"padrão usa o nome do perfil", v1alpha1.AnnotationTrigger{}, map[string]string{"netpol.luizfao.github.io/profile": "web"}, true},
-		{"lista de perfis", v1alpha1.AnnotationTrigger{}, map[string]string{"netpol.luizfao.github.io/profile": "base, web"}, true},
-		{"nome parcial não vale", v1alpha1.AnnotationTrigger{}, map[string]string{"netpol.luizfao.github.io/profile": "web-2"}, false},
-		{"sem anotação", v1alpha1.AnnotationTrigger{}, nil, false},
-		{"anotação própria", custom, map[string]string{"empresa.io/rede": "restrita"}, true},
-		{"anotação própria ignora a padrão", custom, map[string]string{"netpol.luizfao.github.io/profile": "web"}, false},
+		{"nome exato", []string{"loja-web"}, nil, nil, ByName},
+		{"prefixo", []string{"loja-*"}, nil, nil, ByPrefix},
+		{"todos", []string{"*"}, nil, nil, ByPrefix},
+		{"nome tem precedência", []string{"*", "loja-web"}, nil, nil, ByName},
+		{"nome parcial não vale", []string{"loja"}, nil, nil, NoMatch},
+		{"perfil sem escolha", nil, nil, nil, NoMatch},
+		{"anotação desligada", nil, nil, map[string]string{LabelProfile: "web"}, NoMatch},
+		{"anotação usa o nome do perfil", nil, std, map[string]string{LabelProfile: "web"}, ByAnnotation},
+		{"lista de perfis", nil, std, map[string]string{LabelProfile: "base, web"}, ByAnnotation},
+		{"valor parcial não vale", nil, std, map[string]string{LabelProfile: "web-2"}, NoMatch},
+		{"anotação própria", nil, custom, map[string]string{"empresa.io/rede": "restrita"}, ByAnnotation},
+		{"anotação própria ignora a padrão", nil, custom, map[string]string{LabelProfile: "web"}, NoMatch},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			p := &v1alpha1.NetworkPolicyProfile{ObjectMeta: metav1.ObjectMeta{Name: "web"}}
-			p.Spec.Annotation = c.trigger
-			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "x", Annotations: c.annotations}}
+			p.Spec.Namespaces, p.Spec.Annotation = c.namespaces, c.trigger
+			ns := &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: "loja-web", Annotations: c.annotations}}
 			if got := Matches(p, ns); got != c.want {
 				t.Fatalf("Matches = %v, esperado %v", got, c.want)
 			}

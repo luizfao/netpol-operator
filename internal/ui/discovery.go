@@ -27,12 +27,10 @@ type Cluster struct {
 	Services   []Service      `json:"services"`
 }
 
-// Namespace traz as anotações para a tela mostrar os perfis em uso.
+// Namespace é um namespace do cluster.
 type Namespace struct {
-	Name        string            `json:"name"`
-	System      bool              `json:"system"`
-	Labels      map[string]string `json:"labels,omitempty"`
-	Annotations map[string]string `json:"annotations,omitempty"`
+	Name   string `json:"name"`
+	System bool   `json:"system"`
 }
 
 // Service é um destino pronto para egress.
@@ -71,10 +69,7 @@ func (s *Server) inventory(ctx context.Context) (*Cluster, error) {
 		}
 	}
 	for _, n := range namespaces.Items {
-		out.Namespaces = append(out.Namespaces, Namespace{
-			Name: n.Name, System: profile.IsSystem(n.Name, s.OperatorNamespace),
-			Labels: n.Labels, Annotations: publicAnnotations(n.Annotations),
-		})
+		out.Namespaces = append(out.Namespaces, Namespace{Name: n.Name, System: profile.IsSystem(n.Name, s.OperatorNamespace)})
 	}
 
 	bySvc := map[string][]discoveryv1.EndpointSlice{}
@@ -91,17 +86,6 @@ func (s *Server) inventory(ctx context.Context) (*Cluster, error) {
 		return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
 	})
 	return out, nil
-}
-
-// publicAnnotations descarta o last-applied, que é grande e não interessa à tela.
-func publicAnnotations(in map[string]string) map[string]string {
-	out := map[string]string{}
-	for k, v := range in {
-		if k != corev1.LastAppliedConfigAnnotation {
-			out[k] = v
-		}
-	}
-	return out
 }
 
 // describeService traduz um Service para uma regra de egress.

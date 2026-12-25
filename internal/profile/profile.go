@@ -2,6 +2,7 @@
 package profile
 
 import (
+	"cmp"
 	"fmt"
 	"slices"
 	"strings"
@@ -21,16 +22,13 @@ const (
 	ManagerName    = "netpol-operator"
 )
 
-// Trigger devolve a chave e o valor da anotação do perfil, já com os padrões.
-func Trigger(p *v1alpha1.NetworkPolicyProfile) (key, value string) {
-	key, value = p.Spec.Annotation.Key, p.Spec.Annotation.Value
-	if key == "" {
-		key = v1alpha1.DefaultAnnotationKey
+// Trigger devolve a chave e o valor da anotação, já com os padrões. ok é falso quando o
+// perfil não usa anotação.
+func Trigger(p *v1alpha1.NetworkPolicyProfile) (key, value string, ok bool) {
+	if p.Spec.Annotation == nil {
+		return "", "", false
 	}
-	if value == "" {
-		value = p.Name
-	}
-	return key, value
+	return cmp.Or(p.Spec.Annotation.Key, v1alpha1.DefaultAnnotationKey), cmp.Or(p.Spec.Annotation.Value, p.Name), true
 }
 
 // Values separa os valores de uma anotação ("a, b" vira [a b]).
@@ -44,15 +42,39 @@ func Values(annotation string) []string {
 	return out
 }
 
-// Matches diz se o namespace tem a anotação do perfil.
-func Matches(p *v1alpha1.NetworkPolicyProfile, ns *corev1.Namespace) bool {
-	key, value := Trigger(p)
-	for _, v := range Values(ns.Annotations[key]) {
-		if v == value {
-			return true
-		}
+// Match é como um perfil escolheu um namespace.
+type Match int
+
+const (
+	// NoMatch: o perfil não vale para o namespace.
+	NoMatch Match = iota
+	// ByPrefix: escolhido por um prefixo com "*".
+	ByPrefix
+	// ByAnnotation: escolhido pela anotação do namespace.
+	ByAnnotation
+	// ByName: citado pelo nome no perfil.
+	ByName
+)
+
+// Matches diz se e como o perfil escolhe o namespace. O nome exato tem precedência.
+func Matches(p *v1alpha1.NetworkPolicyProfile, ns *corev1.Namespace) Match {
+	if slices.Contains(p.Spec.Namespaces, ns.Name) {
+		return ByName
 	}
-	return false
+	if key, value, ok := Trigger(p); ok && slices.Contains(Values(ns.Annotations[key]), value) {
+		return ByAnnotation
+	}
+	if matchesAny(p.Spec.Namespaces, ns.Name) {
+		return ByPrefix
+	}
+	return NoMatch
+}
+
+func matchesAny(patterns []string, name string) bool {
+	return slices.ContainsFunc(patterns, func(pattern string) bool {
+		prefix, wildcard := strings.CutSuffix(pattern, "*")
+		return name == pattern || (wildcard && strings.HasPrefix(name, prefix))
+	})
 }
 
 // IsSystem diz se o namespace é da plataforma ou do próprio operador.
@@ -64,13 +86,7 @@ func IsSystem(name, operatorNamespace string) bool {
 
 // SystemAllowed diz se o perfil libera explicitamente o namespace de sistema.
 func SystemAllowed(p *v1alpha1.NetworkPolicyProfile, name string) bool {
-	for _, pattern := range p.Spec.AllowedSystemNamespaces {
-		prefix, wildcard := strings.CutSuffix(pattern, "*")
-		if name == pattern || (wildcard && strings.HasPrefix(name, prefix)) {
-			return true
-		}
-	}
-	return false
+	return matchesAny(p.Spec.AllowedSystemNamespaces, name)
 }
 
 // PolicyName é o nome do objeto no namespace. O nome da policy não pode ter ponto,

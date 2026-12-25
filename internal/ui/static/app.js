@@ -39,7 +39,7 @@ const DEFAULT_KEY = 'netpol.luizfao.github.io/profile';
 const NS_LABEL = 'kubernetes.io/metadata.name';
 const STATES = {
   Applied: ['ok', 'aplicado'], DryRun: ['', 'simulação'], Blocked: ['warn', 'bloqueado'],
-  Conflict: ['bad', 'conflito'], Error: ['bad', 'erro'],
+  NotFound: ['', 'não existe'], Conflict: ['bad', 'conflito'], Error: ['bad', 'erro'],
 };
 
 // ---------------------------------------------------------------- regras
@@ -167,7 +167,7 @@ function viewProfiles() {
     const count = Object.groupBy(ns, (n) => n.state);
     return h('tr', {},
       h('td', {}, h('button', { class: 'plain', onclick: run(() => openEditor(p)) }, h('strong', {}, p.metadata.name)), h('div', { class: 'muted small' }, p.spec.description)),
-      h('td', {}, h('code', {}, `${p.spec.annotation?.key || DEFAULT_KEY}: ${p.spec.annotation?.value || p.metadata.name}`)),
+      h('td', {}, p.spec.namespaces?.join(', '), p.spec.annotation && h('div', { class: 'small muted' }, 'anotação ', h('code', {}, `${p.spec.annotation.key || DEFAULT_KEY}=${p.spec.annotation.value || p.metadata.name}`)), !p.spec.namespaces?.length && !p.spec.annotation && h('span', { class: 'muted' }, 'nenhum')),
       h('td', {}, String(p.spec.policies.length)),
       h('td', {}, ns.length ? Object.entries(count).map(([s, l]) => chip(s, `${l.length} ${STATES[s][1]}`, l.map((n) => `${n.name}${n.message ? `: ${n.message}` : ''}`).join('\n'))) : h('span', { class: 'muted' }, 'nenhum')),
       h('td', {}, h('button', { class: 'plain danger', 'aria-label': `Excluir ${p.metadata.name}`, onclick: () => confirmDelete(p) }, 'Excluir')));
@@ -175,8 +175,8 @@ function viewProfiles() {
   return [
     h('div', { class: 'bar' }, h('h1', { class: 'grow' }, 'Perfis'), h('button', { class: 'primary', onclick: run(() => openEditor()) }, 'Novo perfil')),
     rows.length
-      ? h('div', { class: 'panel scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Perfil', 'Anotação que ativa', 'Policies', 'Namespaces', ''].map((t) => h('th', {}, t)))), h('tbody', {}, rows)))
-      : h('div', { class: 'panel' }, h('p', {}, 'Nenhum perfil ainda.'), h('p', { class: 'muted' }, 'Um perfil reúne NetworkPolicies e vale para todos os namespaces que tiverem a anotação dele.')),
+      ? h('div', { class: 'panel scroll' }, h('table', {}, h('thead', {}, h('tr', {}, ['Perfil', 'Vale para', 'Policies', 'Situação', ''].map((t) => h('th', {}, t)))), h('tbody', {}, rows)))
+      : h('div', { class: 'panel' }, h('p', {}, 'Nenhum perfil ainda.'), h('p', { class: 'muted' }, 'Um perfil reúne NetworkPolicies e vale para os namespaces que você listar nele.')),
   ];
 }
 function confirmDelete(p) {
@@ -193,18 +193,15 @@ function filterInput(redraw, label) {
 function viewNamespaces() {
   const byNs = {};
   for (const p of state.profiles) for (const n of p.status?.namespaces ?? []) (byNs[n.name] ??= []).push({ ...n, profile: p.metadata.name });
-  const known = new Set(state.profiles.filter((p) => (p.spec.annotation?.key || DEFAULT_KEY) === DEFAULT_KEY).map((p) => p.spec.annotation?.value || p.metadata.name));
   const body = h('tbody');
   const count = h('span', { class: 'muted small' });
   const updateCount = () => { count.textContent = `${state.selected.size} selecionado(s)`; };
   const draw = () => body.replaceChildren(...state.cluster.namespaces.filter((n) => n.name.includes(state.filter)).map((n) => {
-    const orphan = (n.annotations?.[DEFAULT_KEY] ?? '').split(',').map((s) => s.trim()).filter((v) => v && !known.has(v));
     return h('tr', {},
       h('td', {}, h('input', { type: 'checkbox', 'aria-label': `Selecionar ${n.name}`, checked: state.selected.has(n.name), onchange: (e) => { state.selected[e.target.checked ? 'add' : 'delete'](n.name); updateCount(); } })),
       h('td', {}, n.name, ' ', n.system && h('span', { class: 'chip' }, 'sistema')),
       h('td', {},
-        (byNs[n.name] ?? []).map((s) => h('div', {}, chip(s.state, `${s.profile}: ${STATES[s.state][1]}`), h('span', { class: 'muted small' }, s.message ?? ''))),
-        orphan.map((v) => h('div', {}, h('span', { class: 'chip bad' }, `${v}: perfil não existe`)))));
+        (byNs[n.name] ?? []).map((s) => h('div', {}, chip(s.state, `${s.profile}: ${STATES[s.state][1]}`), h('span', { class: 'muted small' }, s.message ?? '')))));
   }));
   draw(); updateCount();
   const select = h('select', { 'aria-label': 'Perfil' }, state.profiles.map((p) => h('option', {}, p.metadata.name)));
@@ -213,20 +210,18 @@ function viewNamespaces() {
     if (!names.length || !select.value) throw new Error('Selecione ao menos um namespace e um perfil.');
     const p = state.profiles.find((x) => x.metadata.name === select.value);
     const go = async () => {
-      for (const n of names) {
-        await api(add ? 'PUT' : 'DELETE', `namespaces/${encodeURIComponent(n)}/profiles/${encodeURIComponent(p.metadata.name)}`);
-        state.selected.delete(n);
-      }
+      await api('POST', `profiles/${encodeURIComponent(p.metadata.name)}/namespaces`, add ? { add: names, allowSystem: true } : { remove: names });
+      state.selected.clear();
       await new Promise((r) => setTimeout(r, 1200)); // tempo para o operador publicar o status
       await load();
-      notice(`Perfil ${p.metadata.name} ${add ? 'anotado em' : 'retirado de'} ${names.length} namespace(s).`);
+      notice(`Perfil ${p.metadata.name} ${add ? 'passa a valer em' : 'deixa de valer em'} ${names.length} namespace(s).`);
       render();
     };
     const system = names.filter((n) => state.cluster.namespaces.find((x) => x.name === n)?.system);
     if (add && system.length) {
       dialog('Aplicar em namespaces de sistema?', [
         h('p', {}, `${system.join(', ')} ${system.length > 1 ? 'fazem' : 'faz'} parte da plataforma. Uma policy errada ali pode afetar o cluster inteiro.`),
-        h('p', {}, 'O operador só aplica o perfil nos namespaces de sistema liberados nele; os demais aparecem como bloqueados. Teste antes com o perfil em modo de simulação.'),
+        h('p', {}, 'Ao confirmar, eles entram também na lista de namespaces de sistema liberados do perfil. Teste antes com o perfil em modo de simulação.'),
       ], 'Aplicar', go, true);
     } else await go();
   };
@@ -275,7 +270,7 @@ function viewCluster() {
 function openEditor(p) {
   state.edit = p ? structuredClone(p) : {
     metadata: { name: '' },
-    spec: { mode: 'DryRun', annotation: { key: DEFAULT_KEY }, policies: [newPolicy.ingress(), newPolicy.egress()] },
+    spec: { mode: 'DryRun', policies: [newPolicy.ingress(), newPolicy.egress()] },
   };
   state.editView = 'profile';
   notice('');
@@ -305,7 +300,10 @@ function viewEditor() {
   const redraw = () => { const y = scrollY; render(); scrollTo(0, y); };
 
   const text = (obj, key, props = {}) => h('input', { value: obj[key] ?? '', ...props, oninput: (e) => { obj[key] = e.target.value.trim() || undefined; changed(); } });
-  spec.annotation ??= {};
+  const listField = (key, props) => h('input', {
+    value: (spec[key] ?? []).join(', '), ...props,
+    oninput: (e) => { const l = e.target.value.split(',').map((s) => s.trim()).filter(Boolean); spec[key] = l.length ? [...new Set(l)] : undefined; changed(); },
+  });
   const form = h('section', {},
     h('div', { class: 'panel' },
       h('div', { class: 'two' },
@@ -313,13 +311,12 @@ function viewEditor() {
         field('Modo', h('select', { onchange: (e) => { spec.mode = e.target.value; changed(); } },
           [['DryRun', 'Simulação: só relata'], ['Enforce', 'Aplicar nos namespaces']].map(([v, t]) => h('option', { value: v, selected: (spec.mode || 'Enforce') === v }, t))))),
       field('Descrição', h('input', { value: spec.description ?? '', oninput: (e) => { spec.description = e.target.value || undefined; changed(); } })),
-      h('div', { class: 'two' },
-        field('Anotação que ativa', text(spec.annotation, 'key', { placeholder: DEFAULT_KEY })),
-        field('Valor da anotação', text(spec.annotation, 'value', { placeholder: 'o nome do perfil' }))),
-      field('Namespaces de sistema liberados', h('input', {
-        value: (spec.allowedSystemNamespaces ?? []).join(', '), placeholder: 'nenhum',
-        oninput: (e) => { const l = e.target.value.split(',').map((s) => s.trim()).filter(Boolean); spec.allowedSystemNamespaces = l.length ? l : undefined; changed(); },
-      }), 'Separe por vírgula. Sem estar aqui, um namespace openshift-* ou kube-* anotado é ignorado.')),
+      field('Namespaces', listField('namespaces', { placeholder: 'loja-web, financeiro-*' }), 'Nomes ou prefixos com *, separados por vírgula. Os namespaces não são alterados.'),
+      field('Namespaces de sistema liberados', listField('allowedSystemNamespaces', { placeholder: 'nenhum' }), 'Um openshift-* ou kube-* só recebe policies se estiver nas duas listas.'),
+      h('label', { class: 'check small' }, h('input', { type: 'checkbox', checked: !!spec.annotation, onchange: (e) => { spec.annotation = e.target.checked ? {} : undefined; redraw(); } }), 'Ativar também por anotação no namespace'),
+      spec.annotation && h('div', { class: 'two' },
+        field('Chave da anotação', text(spec.annotation, 'key', { placeholder: DEFAULT_KEY })),
+        field('Valor da anotação', text(spec.annotation, 'value', { placeholder: 'o nome do perfil' })))),
     spec.policies.map((pol, i) => policyCard(pol, i, redraw, changed)),
     h('div', { class: 'bar' }, h('span', { class: 'muted' }, 'Adicionar policy:'),
       [['ingress', 'Isolar entrada'], ['egress', 'Isolar saída'], ['empty', 'Vazia']].map(([k, t]) => h('button', {
