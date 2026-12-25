@@ -1,0 +1,27 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: netpol-operator-controller-manager
+  namespace: netpol-operator-system
+spec:
+  template:
+    spec:
+      containers:
+      - name: manager
+        ports:
+        - name: flows
+          containerPort: 4318
+        volumeMounts:
+        - name: discovery-tls
+          mountPath: /etc/discovery/tls
+          readOnly: true
+        - name: discovery-token
+          mountPath: /etc/discovery/token
+          readOnly: true
+      volumes:
+      - name: discovery-tls
+        secret:
+          secretName: netpol-operator-flows-tls
+      - name: discovery-token
+        secret:
+          secretName: netpol-operator-flows-token # criado por make deploy-openshift-discovery

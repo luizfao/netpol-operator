@@ -228,7 +228,7 @@ export const label = (kind, text, title) => h('span', { class: `pf-v6-c-label pf
   h('span', { class: 'pf-v6-c-label__content' }, COLORS[kind] && h('span', { class: 'pf-v6-c-label__icon' }, icon(kind)), h('span', { class: 'pf-v6-c-label__text' }, text)));
 export const labels = (...items) => h('div', { class: 'app-labels' }, items);
 
-const RESOURCES = { NS: 'Namespace', NP: 'NetworkPolicy', NPP: 'NetworkPolicyProfile', S: 'Service', N: 'Node', P: 'Pod', U: 'User', D: 'Deployment' };
+const RESOURCES = { NS: 'Namespace', NP: 'NetworkPolicy', NPP: 'NetworkPolicyProfile', S: 'Service', N: 'Node', P: 'Pod', U: 'User', D: 'Deployment', SS: 'StatefulSet', DS: 'DaemonSet', DC: 'DeploymentConfig', RS: 'ReplicaSet', J: 'Job', CJ: 'CronJob' };
 const resourceBadge = (kind) => h('span', { class: `app-badge app-badge-${kind}`, title: RESOURCES[kind] }, kind);
 // resource mostra a sigla do recurso, como no console, seguida do nome (texto ou link).
 export const resource = (kind, name) => h('span', { class: 'app-resource' }, resourceBadge(kind), name);

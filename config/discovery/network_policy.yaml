@@ -1,0 +1,29 @@
+# Só o Network Observability alcança o receptor de fluxos. As outras portas do operador
+# (interface, métricas, webhook) continuam abertas como sem esta policy, porque uma policy de
+# entrada fecha tudo o que não cita.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-operator-flows
+  namespace: netpol-operator-system
+spec:
+  podSelector:
+    matchLabels:
+      control-plane: controller-manager
+      app.kubernetes.io/name: netpol-operator
+  policyTypes: [Ingress]
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: netobserv # spec.namespace do FlowCollector
+    ports:
+    - port: 4318
+      protocol: TCP
+  - ports:
+    - port: 1
+      endPort: 4317
+      protocol: TCP
+    - port: 4319
+      endPort: 65535
+      protocol: TCP

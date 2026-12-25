@@ -1,0 +1,23 @@
+# A descoberta lê os labels dos pods vistos no tráfego para montar os seletores das policies.
+# Só "get": o operador lê um pod de cada vez, pelo nome.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: netpol-operator-discovery
+rules:
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: netpol-operator-discovery
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: netpol-operator-discovery
+subjects:
+- kind: ServiceAccount
+  name: netpol-operator-controller-manager
+  namespace: netpol-operator-system

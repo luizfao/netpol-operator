@@ -228,7 +228,20 @@ deploy-openshift: manifests kustomize ## Install operator, web UI and NetworkPol
 	$(KUBECTL) create namespace $(OPERATOR_NAMESPACE) --dry-run=client -o yaml | $(KUBECTL) apply -f -
 	@$(KUBECTL) -n $(OPERATOR_NAMESPACE) get secret netpol-operator-ui-cookie >/dev/null 2>&1 || \
 		$(KUBECTL) -n $(OPERATOR_NAMESPACE) create secret generic netpol-operator-ui-cookie --from-literal=cookie="$$(openssl rand -hex 16)"
-	$(KUSTOMIZE) build config/openshift | $(KUBECTL) apply -f -
+	$(KUSTOMIZE) build config/$(OPENSHIFT_OVERLAY) | $(KUBECTL) apply -f -
+
+# Diretório de config/ que deploy-openshift aplica.
+OPENSHIFT_OVERLAY ?= openshift
+
+.PHONY: deploy-openshift-discovery
+deploy-openshift-discovery: OPENSHIFT_OVERLAY = openshift-discovery
+deploy-openshift-discovery: discovery-token deploy-openshift ## Same as deploy-openshift, plus traffic discovery (needs Network Observability).
+
+.PHONY: discovery-token
+discovery-token:
+	$(KUBECTL) create namespace $(OPERATOR_NAMESPACE) --dry-run=client -o yaml | $(KUBECTL) apply -f -
+	@$(KUBECTL) -n $(OPERATOR_NAMESPACE) get secret netpol-operator-flows-token >/dev/null 2>&1 || \
+		$(KUBECTL) -n $(OPERATOR_NAMESPACE) create secret generic netpol-operator-flows-token --from-literal=token="$$(openssl rand -hex 32)"
 
 .PHONY: undeploy
 undeploy: kustomize ## Undeploy controller from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
