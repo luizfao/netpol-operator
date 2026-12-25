@@ -1,0 +1,54 @@
+# Limita a conta do operador aos pods de teste. Sem isto, quem controlasse o operador poderia
+# criar um pod com a conta ou os Secrets de qualquer namespace, ou apagar pods de aplicações.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: netpol-operator-test-pods
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["*"]
+      operations: ["CREATE", "UPDATE", "DELETE"]
+      resources: ["pods", "pods/ephemeralcontainers"]
+  matchConditions:
+  - name: conta-do-operador
+    expression: "request.userInfo.username == 'system:serviceaccount:netpol-operator-system:netpol-operator-controller-manager'"
+  variables:
+  - name: pod
+    expression: "request.operation == 'DELETE' ? oldObject : object"
+  validations:
+  - expression: "request.operation in ['CREATE', 'DELETE']"
+    message: o operador não altera pods
+  - expression: "has(variables.pod.metadata.labels) && 'netpol.luizfao.github.io/test' in variables.pod.metadata.labels"
+    message: o operador só cria e apaga pods de teste
+  - expression: >-
+      request.operation == 'DELETE' || (
+      has(object.spec.automountServiceAccountToken) && !object.spec.automountServiceAccountToken &&
+      (!has(object.spec.volumes) || size(object.spec.volumes) == 0) &&
+      (!has(object.spec.initContainers) || size(object.spec.initContainers) == 0) &&
+      (!has(object.spec.serviceAccountName) || object.spec.serviceAccountName == 'default') &&
+      (!has(object.spec.hostNetwork) || !object.spec.hostNetwork) &&
+      (!has(object.spec.hostPID) || !object.spec.hostPID) &&
+      (!has(object.spec.hostIPC) || !object.spec.hostIPC))
+    message: pods de teste não têm conta própria, token, volumes, initContainers nem acesso ao nó
+  - expression: >-
+      request.operation == 'DELETE' || (
+      size(object.spec.containers) == 1 && object.spec.containers.all(c,
+      has(c.command) && c.command == ['/manager'] && has(c.args) && size(c.args) > 0 && c.args[0] == 'probe' &&
+      !has(c.env) && !has(c.envFrom) &&
+      !has(c.lifecycle) && !has(c.livenessProbe) && !has(c.readinessProbe) && !has(c.startupProbe) &&
+      (!has(c.ports) || size(c.ports) == 0) &&
+      c.securityContext.?capabilities.?add.orValue([]).size() == 0 &&
+      has(c.securityContext) && has(c.securityContext.allowPrivilegeEscalation) && !c.securityContext.allowPrivilegeEscalation &&
+      (!has(c.securityContext.privileged) || !c.securityContext.privileged)))
+    message: pods de teste só executam o teste de conexão, sem variáveis e sem privilégios
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: netpol-operator-test-pods
+spec:
+  policyName: netpol-operator-test-pods
+  validationActions: ["Deny"]

@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
@@ -41,6 +42,40 @@ const metricsServiceName = "netpol-operator-controller-manager-metrics-service"
 
 // metricsRoleBindingName is the name of the RBAC that will be created to allow get the metrics data
 const metricsRoleBindingName = "netpol-operator-metrics-binding"
+
+// isolatedNamespace só libera DNS e exige o padrão de segurança mais restrito para os pods.
+const isolatedNamespace = `
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: isolado
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: so-dns
+  namespace: isolado
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  egress:
+  - to:
+    - namespaceSelector: {}
+      podSelector:
+        matchLabels:
+          k8s-app: kube-dns
+    ports:
+    - {protocol: UDP, port: 53}
+    - {protocol: TCP, port: 53}
+---
+apiVersion: netpol.luizfao.github.io/v1alpha1
+kind: NetworkPolicyTest
+metadata:
+  name: t
+  namespace: isolado
+`
 
 var _ = Describe("Manager", Ordered, func() {
 	var controllerPodName string
@@ -76,6 +111,12 @@ var _ = Describe("Manager", Ordered, func() {
 	AfterAll(func() {
 		By("cleaning up the curl pod for metrics")
 		cmd := exec.Command("kubectl", "delete", "pod", "curl-metrics", "-n", namespace)
+		_, _ = utils.Run(cmd)
+
+		By("removing the policy tests")
+		cmd = exec.Command("kubectl", "delete", "ns", "isolado", "--ignore-not-found")
+		_, _ = utils.Run(cmd)
+		cmd = exec.Command("kubectl", "delete", "-k", "config/tests", "--ignore-not-found")
 		_, _ = utils.Run(cmd)
 
 		By("undeploying the controller-manager")
@@ -258,14 +299,60 @@ var _ = Describe("Manager", Ordered, func() {
 
 		// +kubebuilder:scaffold:e2e-webhooks-checks
 
-		// TODO: Customize the e2e test suite with scenarios specific to your project.
-		// Consider applying sample/CR(s) and check their status and/or verifying
-		// the reconciliation by using the metrics, i.e.:
-		// metricsOutput := getMetricsOutput()
-		// Expect(metricsOutput).To(ContainSubstring(
-		//    fmt.Sprintf(`controller_runtime_reconcile_total{controller="%s",result="success"} 1`,
-		//    strings.ToLower(<Kind>),
-		// ))
+		It("should test the policies in force with real connections", func() {
+			By("enabling the policy tests")
+			for _, args := range [][]string{
+				{"apply", "-k", "config/tests"},
+				{"patch", "deployment", serviceAccountName, "-n", namespace, "--type=json", "-p",
+					`[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--enable-policy-tests"}]`},
+				{"rollout", "status", "deployment", serviceAccountName, "-n", namespace, "--timeout=3m"},
+			} {
+				_, err := utils.Run(exec.Command("kubectl", args...))
+				Expect(err).NotTo(HaveOccurred())
+			}
+
+			By("isolating a namespace, except for DNS")
+			cmd := exec.Command("kubectl", "apply", "-f", "-")
+			cmd.Stdin = strings.NewReader(isolatedNamespace)
+			_, err := utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
+
+			var result struct {
+				Status struct {
+					Phase, Message string
+					Passed, Failed int
+					Checks         []struct{ Description, Protocol, Address, Expected, Actual, Control, Result string }
+				}
+			}
+			Eventually(func(g Gomega) {
+				out, err := exec.Command("kubectl", "get", "npt", "-n", "isolado", "t", "-o", "json").Output()
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(json.Unmarshal(out, &result)).To(Succeed())
+				g.Expect(result.Status.Phase).To(Or(Equal("Completed"), Equal("Error")))
+			}, 4*time.Minute).Should(Succeed())
+			for _, c := range result.Status.Checks {
+				_, _ = fmt.Fprintf(GinkgoWriter, "CHECK %+v\n", c)
+			}
+			Expect(result.Status.Phase).To(Equal("Completed"), result.Status.Message)
+			Expect(result.Status.Failed).To(BeZero())
+			seen := map[string]bool{}
+			for _, c := range result.Status.Checks {
+				if c.Result == "Pass" {
+					seen[c.Description+" "+c.Actual] = true
+				}
+			}
+			Expect(seen).To(HaveKey("DNS do cluster Allowed"))
+			Expect(seen).To(HaveKey("Outro namespace (" + namespace + ") Blocked"))
+			Expect(seen).To(HaveKey("Pod de teste, vindo de outro namespace Blocked"))
+
+			By("removing the test pods")
+			Eventually(func(g Gomega) {
+				out, err := exec.Command("kubectl", "get", "pods", "-A",
+					"-l", "netpol.luizfao.github.io/test", "-o", "name").Output()
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(string(out)).To(BeEmpty())
+			}).Should(Succeed())
+		})
 	})
 })
 

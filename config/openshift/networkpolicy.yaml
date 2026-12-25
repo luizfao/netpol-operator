@@ -5,7 +5,11 @@ metadata:
   name: netpol-operator-ingress
   namespace: netpol-operator-system
 spec:
-  podSelector: {}
+  # Só o pod do operador: os pods de teste do mesmo namespace precisam receber conexões.
+  podSelector:
+    matchLabels:
+      control-plane: controller-manager
+      app.kubernetes.io/name: netpol-operator
   policyTypes: [Ingress]
   ingress:
   - from:

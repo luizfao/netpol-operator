@@ -8,7 +8,7 @@ O projeto segue a estrutura do [Operator SDK](https://sdk.operatorframework.io/)
 | `internal/profile` | Regras do perfil: seleção de namespaces e geração das policies |
 | `internal/cluster` | Descoberta de IPs e cálculo de `clusterEgress` |
 | `internal/controller` | Reconciliação |
-| `internal/ui` | API e páginas da interface, sem etapa de build |
+| `internal/ui` | API e páginas da interface, sem etapa de build ([como criar telas](interface.md)) |
 | `config/openshift` | Instalação completa no OpenShift |
 | `config/admission` | Trava de NetworkPolicies |
 

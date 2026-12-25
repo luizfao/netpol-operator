@@ -45,6 +45,8 @@ type Server struct {
 	Auth              Authorizer
 	OperatorNamespace string
 	Discover          func(context.Context) (*cluster.Facts, error)
+	// PolicyTests publica as rotas de teste. Fica desligado quando o operador não as executa.
+	PolicyTests bool
 }
 
 // NeedLeaderElection deixa a interface disponível em todas as réplicas.
@@ -94,6 +96,11 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/preview", s.api(s.preview))
 	mux.Handle("POST /api/yaml/render", s.api(renderYAML))
 	mux.Handle("POST /api/yaml/parse", s.api(parseYAML))
+	if s.PolicyTests {
+		mux.Handle("GET /api/tests", s.api(s.listTests))
+		mux.Handle("POST /api/namespaces/{namespace}/tests", s.api(s.createTest))
+		mux.Handle("DELETE /api/namespaces/{namespace}/tests/{name}", s.api(s.deleteTest))
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; "+
@@ -103,6 +110,9 @@ func (s *Server) Handler() http.Handler {
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
+		if strings.HasPrefix(r.URL.Path, "/vendor/") { // a versão faz parte do endereço
+			h.Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
 		mux.ServeHTTP(w, r)
 	})
 }
@@ -174,7 +184,7 @@ func (s *Server) me(r *http.Request, u *authnv1.UserInfo) (any, error) {
 		}
 		admin = admin && ok
 	}
-	return map[string]any{"user": u.Username, "admin": admin}, nil
+	return map[string]any{"user": u.Username, "admin": admin, "policyTests": s.PolicyTests}, nil
 }
 
 // PolicyView é uma NetworkPolicy existente, de qualquer origem.
