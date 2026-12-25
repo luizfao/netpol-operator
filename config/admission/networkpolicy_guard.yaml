@@ -7,6 +7,10 @@
 # Contas da plataforma (kube-system, openshift-*) ficam de fora: o garbage collector, o
 # controlador de namespaces, o OpenShift GitOps e os operadores da Red Hat precisam continuar
 # funcionando. Qualquer outra automação precisa receber um dos dois papéis.
+#
+# As policies que o operador criou só mudam pelo perfil, mesmo para quem tem o acesso por
+# namespace. A identificação é conferida antes e depois da mudança, para que ninguém a retire
+# de uma policy do operador nem a coloque em uma própria.
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicy
 metadata:
@@ -25,9 +29,27 @@ spec:
       !(request.userInfo.username in ['system:apiserver', 'system:kube-controller-manager']) &&
       !request.userInfo.username.startsWith('system:serviceaccount:kube-system:') &&
       !request.userInfo.username.startsWith('system:serviceaccount:openshift-')
+  variables:
+  - name: editaPerfis
+    expression: authorizer.group('netpol.luizfao.github.io').resource('networkpolicyprofiles').check('update').allowed()
+  - name: eraDoOperador
+    expression: >-
+      oldObject != null && (
+      oldObject.metadata.?labels['app.kubernetes.io/managed-by'].orValue('') == 'netpol-operator' ||
+      oldObject.metadata.?ownerReferences.orValue([]).exists(r, r.apiVersion.startsWith('netpol.luizfao.github.io/')))
+  - name: ficaDoOperador
+    expression: >-
+      object != null && (
+      object.metadata.?labels['app.kubernetes.io/managed-by'].orValue('') == 'netpol-operator' ||
+      object.metadata.?ownerReferences.orValue([]).exists(r, r.apiVersion.startsWith('netpol.luizfao.github.io/')))
   validations:
+  - expression: variables.editaPerfis || !(variables.eraDoOperador || variables.ficaDoOperador)
+    reason: Forbidden
+    message: >-
+      Esta NetworkPolicy pertence a um perfil do netpol-operator e só muda por ele. Peça a um
+      administrador a mudança no perfil (NetworkPolicyProfile).
   - expression: >-
-      authorizer.group('netpol.luizfao.github.io').resource('networkpolicyprofiles').check('update').allowed() ||
+      variables.editaPerfis ||
       authorizer.group('netpol.luizfao.github.io').resource('networkpolicies').namespace(request.namespace).check('manage').allowed()
     reason: Forbidden
     message: >-

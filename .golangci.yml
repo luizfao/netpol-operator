@@ -9,6 +9,7 @@ linters:
     - errcheck
     - ginkgolinter
     - gocyclo
+    - gosec
     - govet
     - ineffassign
     - lll
@@ -29,6 +30,9 @@ linters:
       - linters:
           - lll
         path: api/*
+      - linters:
+          - gosec
+        path: (^test/|_test\.go$)
       - linters:
           - dupl
           - lll

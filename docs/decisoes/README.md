@@ -15,3 +15,4 @@ Cada arquivo registra uma decisão, o motivo e o que se perde com ela. Para muda
 | [0009](0009-delegar-por-namespace.md) | Delegar NetworkPolicies por namespace | Aceita |
 | [0010](0010-visual-do-openshift.md) | Visual do console do OpenShift, com o CSS do PatternFly | Aceita |
 | [0011](0011-testes-com-trafego-real.md) | Testar as policies com conexões reais | Aceita |
+| [0014](0014-policies-do-operador.md) | As policies do operador só mudam pelo perfil | Aceita |

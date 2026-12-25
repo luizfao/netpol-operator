@@ -1,23 +1,18 @@
 package controller
 
 import (
-	"os"
 	"strings"
 	"time"
 
 	. "github.com/onsi/ginkgo/v2"
 	. "github.com/onsi/gomega"
 
-	admissionv1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
-	rbacv1 "k8s.io/api/rbac/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/kubernetes/scheme"
-	"k8s.io/client-go/rest"
 	"sigs.k8s.io/controller-runtime/pkg/client"
-	"sigs.k8s.io/yaml"
 
 	"github.com/luizfao/netpol-operator/api/v1alpha1"
 	"github.com/luizfao/netpol-operator/internal/nettest"
@@ -132,21 +127,7 @@ var _ = Describe("NetworkPolicyTest", Ordered, func() {
 	})
 
 	It("limita a conta do operador aos pods de teste", func() {
-		for _, f := range []string{"role.yaml", "pod_guard.yaml"} {
-			raw, err := os.ReadFile("../../config/tests/" + f)
-			Expect(err).NotTo(HaveOccurred())
-			for i, doc := range strings.Split(string(raw), "\n---\n") {
-				obj := map[string][]client.Object{
-					"role.yaml":      {&rbacv1.ClusterRole{}, &rbacv1.ClusterRoleBinding{}},
-					"pod_guard.yaml": {&admissionv1.ValidatingAdmissionPolicy{}, &admissionv1.ValidatingAdmissionPolicyBinding{}},
-				}[f][i]
-				Expect(yaml.UnmarshalStrict([]byte(doc), obj)).To(Succeed())
-				Expect(k8sClient.Create(ctx, obj)).To(Succeed())
-			}
-		}
-		c := rest.CopyConfig(cfg)
-		c.Impersonate = rest.ImpersonationConfig{UserName: operatorUser}
-		op, err := client.New(c, client.Options{Scheme: scheme.Scheme})
+		op, err := client.New(operatorConfig(), client.Options{Scheme: scheme.Scheme})
 		Expect(err).NotTo(HaveOccurred())
 		pod := func(change func(*corev1.Pod)) *corev1.Pod {
 			p := nettest.NewPod(nettest.PodOptions{Namespace: "default", Name: "p", TestUID: "u", Image: "x"})
@@ -174,6 +155,19 @@ var _ = Describe("NetworkPolicyTest", Ordered, func() {
 			"privilégio": func(p *corev1.Pod) { p.Spec.Containers[0].SecurityContext = &corev1.SecurityContext{Privileged: &yes} },
 			"outro cont.": func(p *corev1.Pod) {
 				p.Spec.Containers = append(p.Spec.Containers, corev1.Container{Name: "b", Image: "x"})
+			},
+			"conta": func(p *corev1.Pod) { p.Spec.ServiceAccountName = "outra" },
+			"porta": func(p *corev1.Pod) {
+				p.Spec.Containers[0].Ports = []corev1.ContainerPort{{ContainerPort: 1, HostPort: 1}}
+			},
+			"capability": func(p *corev1.Pod) {
+				p.Spec.Containers[0].SecurityContext.Capabilities.Add = []corev1.Capability{"NET_RAW"}
+			},
+			"lifecycle": func(p *corev1.Pod) {
+				p.Spec.Containers[0].Lifecycle = &corev1.Lifecycle{PostStart: &corev1.LifecycleHandler{Exec: &corev1.ExecAction{Command: []string{"sh"}}}}
+			},
+			"sonda": func(p *corev1.Pod) {
+				p.Spec.Containers[0].LivenessProbe = &corev1.Probe{ProbeHandler: corev1.ProbeHandler{Exec: &corev1.ExecAction{Command: []string{"sh"}}}}
 			},
 		} {
 			err := op.Create(ctx, pod(change), client.DryRunAll)

@@ -151,6 +151,10 @@ cleanup-test-e2e: ## Tear down the Kind cluster used for e2e tests
 lint: golangci-lint ## Run golangci-lint linter
 	$(GOLANGCI_LINT) run
 
+.PHONY: vuln
+vuln: ## Check the Go version and the dependencies against the Go vulnerability database.
+	go run golang.org/x/vuln/cmd/govulncheck@$(GOVULNCHECK_VERSION) ./...
+
 .PHONY: lint-fix
 lint-fix: golangci-lint ## Run golangci-lint linter and perform fixes
 	$(GOLANGCI_LINT) run --fix
@@ -227,7 +231,8 @@ deploy-openshift: manifests kustomize ## Install operator, web UI and NetworkPol
 	cd config/manager && $(KUSTOMIZE) edit set image controller=${IMG}
 	$(KUBECTL) create namespace $(OPERATOR_NAMESPACE) --dry-run=client -o yaml | $(KUBECTL) apply -f -
 	@$(KUBECTL) -n $(OPERATOR_NAMESPACE) get secret netpol-operator-ui-cookie >/dev/null 2>&1 || \
-		$(KUBECTL) -n $(OPERATOR_NAMESPACE) create secret generic netpol-operator-ui-cookie --from-literal=cookie="$$(openssl rand -hex 16)"
+		openssl rand -hex 16 | tr -d '\n' | \
+		$(KUBECTL) -n $(OPERATOR_NAMESPACE) create secret generic netpol-operator-ui-cookie --from-file=cookie=/dev/stdin
 	$(KUSTOMIZE) build config/openshift | $(KUBECTL) apply -f -
 
 .PHONY: undeploy
@@ -257,6 +262,7 @@ ENVTEST_VERSION ?= $(shell go list -m -f "{{ .Version }}" sigs.k8s.io/controller
 #ENVTEST_K8S_VERSION is the version of Kubernetes to use for setting up ENVTEST binaries (i.e. 1.31)
 ENVTEST_K8S_VERSION ?= $(shell go list -m -f "{{ .Version }}" k8s.io/api | awk -F'[v.]' '{printf "1.%d", $$3}')
 GOLANGCI_LINT_VERSION ?= v2.16.0
+GOVULNCHECK_VERSION ?= v1.11.0
 
 .PHONY: kustomize
 kustomize: $(KUSTOMIZE) ## Download kustomize locally if necessary.

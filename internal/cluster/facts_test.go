@@ -113,11 +113,11 @@ func TestExternalNetworksMatchesHandWrittenPolicy(t *testing.T) {
 	}
 	// Nós e VIPs já estão na machineNetwork e não se repetem; o IP público da API entra à parte.
 	got := egress(t, f, v1alpha1.ClusterEgress{Type: v1alpha1.EgressExternalNetworks})
-	equal(t, got, "10.232.0.0/14", "172.231.0.0/16", "10.10.10.0/24", "198.51.100.7/32")
+	equal(t, got, "10.232.0.0/14", "172.231.0.0/16", "10.10.10.0/24", "198.51.100.7/32", "169.254.0.0/16")
 
 	got = egress(t, f, v1alpha1.ClusterEgress{Type: v1alpha1.EgressExternalNetworks, NodeMatch: v1alpha1.NodeMatchIndividual})
 	equal(t, got, "10.232.0.0/14", "172.231.0.0/16", "10.10.10.10/32", "10.10.10.30/32",
-		"10.10.10.100/32", "10.10.10.101/32", "198.51.100.7/32")
+		"10.10.10.100/32", "10.10.10.101/32", "198.51.100.7/32", "169.254.0.0/16")
 
 	got = egress(t, f, v1alpha1.ClusterEgress{Type: v1alpha1.EgressRoutes, AdditionalCIDRs: []string{"203.0.113.9"}})
 	equal(t, got, "10.10.10.101/32", "203.0.113.9/32")

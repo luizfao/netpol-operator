@@ -211,7 +211,7 @@ func (p *plan) egress(desc, ip string, port int32, proto corev1.Protocol) error 
 		return err
 	}
 	c := v1alpha1.TestCheck{Direction: Egress, Source: p.test.Pod.Namespace, Description: desc,
-		Protocol: string(proto), Address: netip.AddrPortFrom(addr, uint16(port)).String()}
+		Protocol: string(proto), Address: netip.AddrPortFrom(addr, uint16(port)).String()} //nolint:gosec // G115: a API só aceita portas de 1 a 65535
 	for i, e := range ends {
 		access, why := verdict(p.test, e, proto)
 		if i > 0 && access != c.Expected {
@@ -230,7 +230,7 @@ func (p *plan) egress(desc, ip string, port int32, proto corev1.Protocol) error 
 func (p *plan) add(dir string, from Endpoint, desc string, to Endpoint) {
 	access, why := verdict(from, to, corev1.ProtocolTCP)
 	p.checks = append(p.checks, v1alpha1.TestCheck{Direction: dir, Source: from.Pod.Namespace, Description: desc,
-		Protocol: string(corev1.ProtocolTCP), Address: netip.AddrPortFrom(to.IP, uint16(to.Port)).String(), Expected: access, Reason: why})
+		Protocol: string(corev1.ProtocolTCP), Address: netip.AddrPortFrom(to.IP, uint16(to.Port)).String(), Expected: access, Reason: why}) //nolint:gosec // G115: idem
 }
 
 func verdict(from, to Endpoint, proto corev1.Protocol) (v1alpha1.Access, string) {

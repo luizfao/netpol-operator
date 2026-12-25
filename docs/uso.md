@@ -44,6 +44,8 @@ spec:
   annotation: {}
 ```
 
+Quem pode alterar o namespace pode retirar a anotação e, com ela, as policies. Para um isolamento obrigatório, use `spec.namespaces`.
+
 E anote o namespace, com um ou mais perfis separados por vírgula:
 
 ```sh

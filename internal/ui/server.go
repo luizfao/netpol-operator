@@ -59,7 +59,7 @@ func (s *Server) Start(ctx context.Context) error {
 		return err
 	}
 	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
-	go func() {
+	go func() { //nolint:gosec // G118: ctx já terminou; o encerramento precisa de prazo próprio
 		<-ctx.Done()
 		stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
@@ -103,9 +103,12 @@ func (s *Server) Handler() http.Handler {
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
-		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		h.Set("Content-Security-Policy", "default-src 'none'; script-src 'self'; style-src 'self'; "+
+			"img-src 'self'; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cross-Origin-Opener-Policy", "same-origin")
+		h.Set("Cross-Origin-Resource-Policy", "same-origin")
 		h.Set("Cache-Control", "no-store")
 		if strings.HasPrefix(r.URL.Path, "/vendor/") { // a versão faz parte do endereço
 			h.Set("Cache-Control", "public, max-age=31536000, immutable")
@@ -134,20 +137,21 @@ func (s *Server) api(fn apiFunc) http.Handler {
 		}()
 		w.Header().Set("Content-Type", "application/json; charset=utf-8")
 		if err != nil {
-			code := http.StatusInternalServerError
+			// O detalhe de uma falha interna, como endereços do cluster, vai só para o log.
+			code, msg := http.StatusInternalServerError, "falha interna; o motivo está no log do operador"
 			var he *httpError
 			var st apierrors.APIStatus
 			switch {
 			case errors.As(err, &he):
-				code = he.code
-			case errors.As(err, &st) && st.Status().Code >= 400:
-				code = int(st.Status().Code)
+				code, msg = he.code, he.msg
+			case errors.As(err, &st) && st.Status().Code >= 400 && st.Status().Code < 500:
+				code, msg = int(st.Status().Code), err.Error()
 			}
 			if code >= 500 {
 				logf.FromContext(r.Context()).WithName("ui").Error(err, "falha na requisição", "rota", r.URL.Path)
 			}
 			w.WriteHeader(code)
-			res = map[string]string{"error": err.Error()}
+			res = map[string]string{"error": msg}
 		}
 		_ = json.NewEncoder(w).Encode(res)
 	})
@@ -324,11 +328,20 @@ func (s *Server) saveProfile(r *http.Request, u *authnv1.UserInfo) (any, error) 
 	return obj, nil
 }
 
+// discover mostra a causa da falha: só chega aqui quem pode editar perfis ou ver os nós.
+func (s *Server) discover(ctx context.Context) (*cluster.Facts, error) {
+	facts, err := s.Discover(ctx)
+	if err != nil {
+		return nil, &httpError{http.StatusBadGateway, "falha ao descobrir os IPs do cluster: " + err.Error()}
+	}
+	return facts, nil
+}
+
 func (s *Server) render(ctx context.Context, p *v1alpha1.NetworkPolicyProfile) ([]*networkingv1.NetworkPolicy, error) {
 	var facts *cluster.Facts
 	if profile.NeedsCluster(p) {
 		var err error
-		if facts, err = s.Discover(ctx); err != nil {
+		if facts, err = s.discover(ctx); err != nil {
 			return nil, err
 		}
 	}
