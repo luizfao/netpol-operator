@@ -26,9 +26,11 @@ const (
 	dayFormat  = "2006-01-02"
 	stateFile  = "state.json"
 	// maxBuffer limita, em bytes, a auditoria sem volume e a fila de quando ele falha.
-	maxBuffer = 32 << 20
-	hashField = `{"hash":"`
-	hashLen   = 64
+	maxBuffer  = 32 << 20
+	maxMessage = 2 << 10
+	maxName    = 253 // limite do Kubernetes
+	hashField  = `{"hash":"`
+	hashLen    = 64
 )
 
 // Store grava um evento por linha, em um arquivo por dia. Cada linha leva o hash dela e o da
@@ -181,7 +183,7 @@ func (s *Store) load() error {
 
 // dropPartialLine descarta uma linha cortada por queda no meio da gravação.
 func (s *Store) dropPartialLine(path string) error {
-	raw, err := os.ReadFile(path)
+	raw, err := os.ReadFile(path) //nolint:gosec // G304: caminho do diretório de dados do operador
 	if err != nil || len(raw) == 0 || raw[len(raw)-1] == '\n' {
 		return err
 	}
@@ -209,6 +211,7 @@ func (s *Store) Record(ctx context.Context, e Event) {
 		e.State = hashOf(e.After)
 	}
 	e.Before, e.After = limit(e.Before), limit(e.After)
+	e.Message, e.Object.Name = cut(e.Message, maxMessage), cut(e.Object.Name, maxName)
 	line, sum, err := formatLine(&e)
 	if err != nil {
 		logf.FromContext(ctx).Error(err, "falha ao montar o registro de auditoria")
@@ -260,7 +263,7 @@ func (s *Store) append(lines []byte) error {
 	// Se o relógio voltar, continua no arquivo mais novo para manter a ordem.
 	day := max(s.now().UTC().Format(dayFormat), s.day)
 	path := filepath.Join(s.dir, filePrefix+day+fileSuffix)
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0o600) //nolint:gosec // G304: idem
 	if err != nil {
 		return err
 	}
@@ -304,7 +307,7 @@ func (s *Store) checkpoint() error {
 }
 
 func writeSync(path string, raw []byte) error {
-	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600)
+	f, err := os.OpenFile(path, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, 0o600) //nolint:gosec // G304: idem
 	if err != nil {
 		return err
 	}
@@ -465,7 +468,7 @@ func dayOf(path string) string {
 
 // readLines lê até o tamanho atual do arquivo e ignora uma linha ainda sem fim.
 func readLines(path string, fn func(line []byte) error) error {
-	f, err := os.Open(path)
+	f, err := os.Open(path) //nolint:gosec // G304: idem
 	if errors.Is(err, os.ErrNotExist) {
 		return nil // apagado pela retenção durante a leitura
 	}
@@ -511,6 +514,15 @@ func parseLine(line []byte) (e Event, sum string, ok bool) {
 		return e, sum, false
 	}
 	return e, sum, hashOf(body) == sum
+}
+
+// cut limita textos que vêm do pedido. Sem isto, qualquer usuário do cluster poderia encher o
+// volume com endereços enormes em tentativas recusadas.
+func cut(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	return strings.ToValidUTF8(s[:n], "") + "…"
 }
 
 func limit(doc json.RawMessage) json.RawMessage {

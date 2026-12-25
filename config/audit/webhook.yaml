@@ -42,8 +42,11 @@ webhooks:
     apiVersions: ["v1"]
     operations: ["CREATE", "UPDATE", "DELETE"]
     resources: ["rolebindings", "clusterrolebindings"]
+  # Só ClusterRoles: quem administra um namespace pode criar uma Role com este prefixo e usá-la
+  # para encher a auditoria. Atribuir um ClusterRole do operador exige já ter as permissões dele.
   # roleRef não muda depois de criado; na exclusão só existe o objeto antigo.
   matchConditions:
   - name: papel-do-operador
     expression: >-
+      (request.operation == 'DELETE' ? oldObject : object).roleRef.kind == 'ClusterRole' &&
       (request.operation == 'DELETE' ? oldObject : object).roleRef.name.startsWith('netpol-operator-')

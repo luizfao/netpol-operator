@@ -45,6 +45,11 @@ func TestAudit(t *testing.T) {
 		t.Errorf("recusas repetidas devem virar um registro: %+v", l)
 	}
 
+	call(t, srv, "user-token", "POST", "profiles/"+strings.Repeat("x", 100_000)+"/namespaces", `{"add":["loja"]}`)
+	if l := list("admin-token", "result=denied&q=POST"); len(l) != 1 || len(l[0].Message)+len(l[0].Object.Name) > 3000 {
+		t.Errorf("uma recusa não pode gravar um endereço enorme: %d registros", len(l))
+	}
+
 	call(t, srv, "admin-token", "PUT", "profiles/base?dryRun=true", profileJSON)
 	if l := list("admin-token", "user=ana"); len(l) != 0 {
 		t.Errorf("validar não altera nada: %+v", l)
