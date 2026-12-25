@@ -17,4 +17,4 @@ A anotação continua disponível, desligada por padrão. Quem quiser usá-la in
 - O operador só lê os namespaces. A permissão de alterá-los saiu da conta dele e do papel `netpol-operator-admin`.
 - O perfil inteiro, com escopo, pode ficar no Git.
 - Um nome errado aparece no status como `NotFound`.
-- Escolher namespaces por label ainda não é possível.
+- Não há seleção por label. Foi avaliada e deixada de fora: a lista com prefixos atende, e labels voltariam a depender de alterações nos namespaces.
