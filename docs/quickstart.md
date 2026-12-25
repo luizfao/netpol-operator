@@ -12,7 +12,7 @@ Ao final, um namespace de teste terá entrada e saída isoladas por um perfil.
 ## 1. Instale
 
 ```sh
-export IMG=quay.io/SEU_USUARIO/netpol-operator:v0.2.0
+export IMG=quay.io/SEU_USUARIO/netpol-operator:v0.2.1
 make docker-build docker-push IMG=$IMG CONTAINER_TOOL=podman
 make deploy-openshift IMG=$IMG KUBECTL=oc
 oc -n netpol-operator-system rollout status deployment/netpol-operator-controller-manager
