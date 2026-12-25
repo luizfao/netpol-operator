@@ -100,6 +100,9 @@ func (s *Server) Handler() http.Handler {
 		h.Set("X-Content-Type-Options", "nosniff")
 		h.Set("Referrer-Policy", "no-referrer")
 		h.Set("Cache-Control", "no-store")
+		if strings.HasPrefix(r.URL.Path, "/vendor/") { // a versão faz parte do endereço
+			h.Set("Cache-Control", "public, max-age=31536000, immutable")
+		}
 		mux.ServeHTTP(w, r)
 	})
 }

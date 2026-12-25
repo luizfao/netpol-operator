@@ -1,0 +1,9 @@
+{
+  "name": "netpol-operator-patternfly",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "@patternfly/patternfly": "6.7.0",
+    "postcss": "8.5.6"
+  }
+}

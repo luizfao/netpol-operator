@@ -5,17 +5,33 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Perfis de rede</title>
 <link rel="icon" href="icon.svg">
+<link rel="stylesheet" href="vendor/patternfly-6.7.0/patternfly.css">
 <link rel="stylesheet" href="app.css">
+<script src="theme.js"></script>
 <script type="module" src="app.js"></script>
 </head>
 <body>
-<header>
-  <strong>Perfis de rede</strong>
-  <nav id="tabs" aria-label="Seções"></nav>
-  <span id="user"></span>
-</header>
-<div id="notice" role="status" aria-live="polite"></div>
-<main id="main"><p class="muted">Carregando…</p></main>
-<dialog id="dialog"></dialog>
+<div class="pf-v6-c-page">
+  <div class="pf-v6-c-skip-to-content"><a class="pf-v6-c-button pf-m-primary" href="#main" id="skip">Ir para o conteúdo</a></div>
+  <header class="pf-v6-c-masthead">
+    <div class="pf-v6-c-masthead__main">
+      <span class="pf-v6-c-masthead__toggle">
+        <button id="nav-toggle" class="pf-v6-c-button pf-m-hamburger pf-m-plain" type="button" aria-label="Menu de navegação" aria-controls="sidebar">
+          <span class="pf-v6-c-button__icon"><svg viewBox="0 0 10 10" class="pf-v6-c-button--hamburger-icon pf-v6-svg" width="1em" height="1em" aria-hidden="true"><path class="pf-v6-c-button--hamburger-icon--top" d="M1,1 L9,1"/><path class="pf-v6-c-button--hamburger-icon--middle" d="M1,5 L9,5"/><path class="pf-v6-c-button--hamburger-icon--arrow" d="M1,5 L1,5 L1,5"/><path class="pf-v6-c-button--hamburger-icon--bottom" d="M9,9 L1,9"/></svg></span>
+        </button>
+      </span>
+      <div class="pf-v6-c-masthead__brand"><a class="pf-v6-c-masthead__logo app-logo" href="#/"><img src="icon.svg" alt="">Perfis de rede</a></div>
+    </div>
+    <div class="pf-v6-c-masthead__content"><span id="user"></span></div>
+  </header>
+  <div class="pf-v6-c-page__sidebar" id="sidebar"><div class="pf-v6-c-page__sidebar-main"><div class="pf-v6-c-page__sidebar-body">
+    <nav class="pf-v6-c-nav" id="nav" aria-label="Seções"></nav>
+  </div></div></div>
+  <div class="pf-v6-c-page__main-container">
+    <main class="pf-v6-c-page__main" id="main" tabindex="-1"><p class="app-loading">Carregando…</p></main>
+  </div>
+</div>
+<ul id="notice" class="pf-v6-c-alert-group pf-m-toast" role="status" aria-live="polite"></ul>
+<dialog id="dialog" class="app-dialog" aria-labelledby="dialog-title"></dialog>
 </body>
 </html>
