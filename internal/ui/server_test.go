@@ -1,0 +1,278 @@
+package ui
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	admissionv1 "k8s.io/api/admissionregistration/v1"
+	corev1 "k8s.io/api/core/v1"
+	discoveryv1 "k8s.io/api/discovery/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	rbacv1 "k8s.io/api/rbac/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/intstr"
+	"k8s.io/client-go/kubernetes"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	"k8s.io/client-go/rest"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/envtest"
+	"sigs.k8s.io/yaml"
+
+	"github.com/luizfao/netpol-operator/api/v1alpha1"
+	"github.com/luizfao/netpol-operator/internal/cluster"
+)
+
+const tokens = `admin-token,ana,1,system:masters
+user-token,joao,2,time-loja
+`
+
+// Um kube-apiserver de verdade, com RBAC e tokens, para o teste de permissões valer algo.
+func setup(t *testing.T) (*httptest.Server, client.Client, func(user string, groups ...string) client.Client) {
+	t.Helper()
+	if os.Getenv("KUBEBUILDER_ASSETS") == "" {
+		t.Skip("KUBEBUILDER_ASSETS ausente; use make test")
+	}
+	file := filepath.Join(t.TempDir(), "tokens.csv")
+	if err := os.WriteFile(file, []byte(tokens), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	env := &envtest.Environment{CRDDirectoryPaths: []string{"../../config/crd/bases"}, ErrorIfCRDPathMissing: true}
+	env.ControlPlane.GetAPIServer().Configure().Append("token-auth-file", file)
+	cfg, err := env.Start()
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = env.Stop() })
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1alpha1.AddToScheme(scheme)
+	as := func(user string, groups ...string) client.Client {
+		c := rest.CopyConfig(cfg)
+		if user != "" {
+			c.Impersonate = rest.ImpersonationConfig{UserName: user, Groups: groups}
+		}
+		cl, err := client.New(c, client.Options{Scheme: scheme})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return cl
+	}
+	c := as("")
+	s := &Server{Client: c, Auth: ClusterAuthorizer{Client: kubernetes.NewForConfigOrDie(cfg)},
+		Discover: cluster.Discoverer{Reader: c}.Discover}
+	srv := httptest.NewServer(s.Handler())
+	t.Cleanup(srv.Close)
+	return srv, c, as
+}
+
+func must(t *testing.T, err error) {
+	t.Helper()
+	if err != nil {
+		t.Fatal(err)
+	}
+}
+
+func call(t *testing.T, srv *httptest.Server, token, method, path, body string) (int, string) {
+	t.Helper()
+	req, err := http.NewRequest(method, srv.URL+"/api/"+path, strings.NewReader(body))
+	must(t, err)
+	if token != "" {
+		req.Header.Set("X-Forwarded-Access-Token", token)
+	}
+	req.Header.Set("X-Netpol-Ui", "1")
+	res, err := http.DefaultClient.Do(req)
+	must(t, err)
+	defer func() { _ = res.Body.Close() }()
+	out, _ := io.ReadAll(res.Body)
+	return res.StatusCode, string(out)
+}
+
+const profileJSON = `{"metadata":{"name":"base"},"spec":{"policies":[{"name":"deny","spec":{"podSelector":{},"policyTypes":["Ingress"]}}]}}`
+
+func TestPermissions(t *testing.T) {
+	srv, c, as := setup(t)
+	ctx := context.Background()
+	for _, ns := range []string{"loja", "financeiro"} {
+		must(t, c.Create(ctx, &corev1.Namespace{ObjectMeta: metav1.ObjectMeta{Name: ns}}))
+		must(t, c.Create(ctx, &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "existente"}}))
+		must(t, c.Create(ctx, &rbacv1.Role{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "edita"}, Rules: []rbacv1.PolicyRule{{
+			APIGroups: []string{"networking.k8s.io"}, Resources: []string{"networkpolicies"}, Verbs: []string{"*"}}}}))
+	}
+	// O mesmo acesso que o papel "edit" dá: ler e escrever policies no próprio namespace.
+	must(t, c.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "loja", Name: "time"},
+		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "edita"},
+		Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: "Group", Name: "time-loja"}}}))
+
+	t.Run("interface", func(t *testing.T) {
+		if code, _ := call(t, srv, "", "GET", "me", ""); code != 401 {
+			t.Errorf("sem token: %d", code)
+		}
+		if code, _ := call(t, srv, "forjado", "GET", "me", ""); code != 401 {
+			t.Errorf("token inválido: %d", code)
+		}
+		if _, body := call(t, srv, "user-token", "GET", "me", ""); !strings.Contains(body, `"admin":false`) {
+			t.Errorf("usuário comum: %s", body)
+		}
+		if _, body := call(t, srv, "admin-token", "GET", "me", ""); !strings.Contains(body, `"admin":true`) {
+			t.Errorf("admin: %s", body)
+		}
+		for _, r := range [][3]string{
+			{"GET", "cluster", ""}, {"GET", "profiles", ""}, {"PUT", "profiles/base", profileJSON},
+			{"DELETE", "profiles/base", ""}, {"PUT", "namespaces/loja/profiles/base", ""}, {"POST", "preview", profileJSON},
+		} {
+			if code, body := call(t, srv, "user-token", r[0], r[1], r[2]); code != 403 {
+				t.Errorf("usuário comum em %s %s: %d %s", r[0], r[1], code, body)
+			}
+		}
+		_, body := call(t, srv, "user-token", "GET", "policies", "")
+		if !strings.Contains(body, `"namespace":"loja"`) || strings.Contains(body, "financeiro") {
+			t.Errorf("usuário deveria ver só o próprio namespace: %s", body)
+		}
+		if _, body = call(t, srv, "admin-token", "GET", "policies", ""); !strings.Contains(body, "financeiro") {
+			t.Errorf("admin deveria ver tudo: %s", body)
+		}
+	})
+
+	t.Run("sem cabeçalho próprio, escrita é recusada (CSRF)", func(t *testing.T) {
+		req, _ := http.NewRequest("DELETE", srv.URL+"/api/profiles/base", nil)
+		req.Header.Set("X-Forwarded-Access-Token", "admin-token")
+		res, err := http.DefaultClient.Do(req)
+		must(t, err)
+		_ = res.Body.Close()
+		if res.StatusCode != 403 {
+			t.Fatalf("status %d", res.StatusCode)
+		}
+	})
+
+	t.Run("admin grava, aplica e retira", func(t *testing.T) {
+		if code, body := call(t, srv, "admin-token", "PUT", "profiles/base?dryRun=true", profileJSON); code != 200 {
+			t.Fatalf("validar: %d %s", code, body)
+		}
+		if _, body := call(t, srv, "admin-token", "GET", "profiles", ""); body != "[]\n" {
+			t.Fatalf("validar gravou: %s", body)
+		}
+		if code, body := call(t, srv, "admin-token", "PUT", "profiles/base", profileJSON); code != 200 {
+			t.Fatalf("salvar: %d %s", code, body)
+		}
+		bad := strings.Replace(profileJSON, `"policyTypes"`, `"egress":[{"to":[{"ipBlock":{"cidr":"1.2.3.4/99"}}]}],"policyTypes"`, 1)
+		if code, body := call(t, srv, "admin-token", "PUT", "profiles/base", bad); code != 422 {
+			t.Fatalf("CIDR inválido: %d %s", code, body)
+		}
+		var ns corev1.Namespace
+		get := func() string {
+			must(t, c.Get(ctx, client.ObjectKey{Name: "loja"}, &ns))
+			return ns.Annotations["netpol.io/profile"]
+		}
+		must(t, c.Get(ctx, client.ObjectKey{Name: "loja"}, &ns))
+		ns.Annotations = map[string]string{"netpol.io/profile": "outro"}
+		must(t, c.Update(ctx, &ns))
+		call(t, srv, "admin-token", "PUT", "namespaces/loja/profiles/base", "")
+		if got := get(); got != "outro,base" {
+			t.Fatalf("anotação %q", got)
+		}
+		call(t, srv, "admin-token", "DELETE", "namespaces/loja/profiles/base", "")
+		if got := get(); got != "outro" {
+			t.Fatalf("anotação %q", got)
+		}
+	})
+
+	t.Run("a API recusa NetworkPolicy de quem não é admin", func(t *testing.T) {
+		raw, err := os.ReadFile("../../config/admission/networkpolicy_guard.yaml")
+		must(t, err)
+		docs := strings.Split(string(raw), "\n---\n")
+		var pol admissionv1.ValidatingAdmissionPolicy
+		var bind admissionv1.ValidatingAdmissionPolicyBinding
+		must(t, yaml.UnmarshalStrict([]byte(docs[0]), &pol))
+		must(t, yaml.UnmarshalStrict([]byte(docs[1]), &bind))
+		np := func(name string) *networkingv1.NetworkPolicy {
+			return &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: "loja", Name: name}}
+		}
+		user := as("joao", "time-loja", "system:authenticated")
+		must(t, user.Create(ctx, np("antes"))) // sem a trava, o RBAC deixa
+		must(t, c.Create(ctx, &pol))
+		must(t, c.Create(ctx, &bind))
+		deadline := time.Now().Add(20 * time.Second)
+		for user.Create(ctx, np("sonda"), client.DryRunAll) == nil { // a trava leva alguns segundos para valer
+			if time.Now().After(deadline) {
+				t.Fatal("a trava não entrou em vigor")
+			}
+			time.Sleep(200 * time.Millisecond)
+		}
+		if err := user.Create(ctx, np("depois")); !apierrors.IsForbidden(err) || !strings.Contains(err.Error(), "NetworkPolicyProfile") {
+			t.Errorf("criar: %v", err)
+		}
+		if err := user.Delete(ctx, np("antes")); !apierrors.IsForbidden(err) {
+			t.Errorf("apagar: %v", err)
+		}
+		must(t, user.List(ctx, &networkingv1.NetworkPolicyList{}, client.InNamespace("loja"))) // ler continua livre
+
+		// Uma ServiceAccount do próprio usuário não é um atalho.
+		must(t, c.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "loja", Name: "sa"},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "edita"},
+			Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Namespace: "loja", Name: "robo"}}}))
+		if err := as("system:serviceaccount:loja:robo").Create(ctx, np("robo")); !apierrors.IsForbidden(err) {
+			t.Errorf("ServiceAccount: %v", err)
+		}
+		must(t, as("ana", "system:masters").Create(ctx, np("admin")))
+		// O garbage collector precisa apagar as policies de um perfil excluído.
+		must(t, as("system:serviceaccount:kube-system:generic-garbage-collector", "system:masters").Delete(ctx, np("antes")))
+	})
+}
+
+func TestDescribeService(t *testing.T) {
+	port, udp := int32(8443), corev1.ProtocolUDP
+	svc := func(sel map[string]string, typ corev1.ServiceType) *corev1.Service {
+		return &corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: "db", Name: "pg"}, Spec: corev1.ServiceSpec{
+			Type: typ, ClusterIP: "172.30.1.1", ClusterIPs: []string{"172.30.1.1"}, Selector: sel, ExternalName: "x.example",
+			Ports: []corev1.ServicePort{{Port: 443, TargetPort: intstr.FromString("https")}}}}
+	}
+	eps := func(ip string) []discoveryv1.EndpointSlice {
+		return []discoveryv1.EndpointSlice{{Endpoints: []discoveryv1.Endpoint{{Addresses: []string{ip}}},
+			Ports: []discoveryv1.EndpointPort{{Port: &port}, {Port: &port, Protocol: &udp}}}}
+	}
+	sel := map[string]string{"app": "pg"}
+
+	s := describeService(svc(sel, corev1.ServiceTypeClusterIP), eps("10.128.0.9"), nil)
+	if s.Egress == nil || s.Egress.To[0].PodSelector == nil || s.Egress.To[0].IPBlock != nil || !slices.Equal(s.Ports, []string{"8443/TCP", "8443/UDP"}) {
+		t.Errorf("Service comum deve usar labels e a porta do pod: %+v", s)
+	}
+	s = describeService(svc(sel, corev1.ServiceTypeClusterIP), eps("192.0.2.5"), map[string]bool{"192.0.2.5": true})
+	if s.Egress == nil || s.Egress.To[0].IPBlock == nil || s.Egress.To[0].IPBlock.CIDR != "192.0.2.5/32" {
+		t.Errorf("pod em hostNetwork deve usar o IP do nó: %+v", s)
+	}
+	s = describeService(svc(nil, corev1.ServiceTypeClusterIP), eps("198.51.100.4"), nil)
+	if s.Egress == nil || s.Egress.To[0].IPBlock == nil {
+		t.Errorf("Service para fora do cluster deve usar o endpoint: %+v", s)
+	}
+	for _, s := range []Service{describeService(svc(nil, corev1.ServiceTypeClusterIP), nil, nil), describeService(svc(nil, corev1.ServiceTypeExternalName), nil, nil)} {
+		if s.Egress != nil || s.Note == "" {
+			t.Errorf("sem destino conhecido não pode haver regra: %+v", s)
+		}
+	}
+}
+
+func TestYAMLRoundTrip(t *testing.T) {
+	srv := httptest.NewServer((&Server{Auth: NoAuth{}}).Handler())
+	defer srv.Close()
+	_, body := call(t, srv, "", "POST", "yaml/render", profileJSON)
+	code, body := call(t, srv, "", "POST", "yaml/parse", body)
+	var p v1alpha1.NetworkPolicyProfile
+	must(t, json.Unmarshal([]byte(body), &p))
+	if code != 200 || p.Name != "base" || len(p.Spec.Policies) != 1 {
+		t.Fatalf("%d %s", code, body)
+	}
+	if code, _ := call(t, srv, "", "POST", "yaml/parse", `{"yaml":"kind: Pod"}`); code != 400 {
+		t.Fatalf("aceitou outro tipo: %d", code)
+	}
+}

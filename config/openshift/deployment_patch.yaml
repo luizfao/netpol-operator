@@ -1,0 +1,50 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: netpol-operator-controller-manager
+  namespace: netpol-operator-system
+spec:
+  template:
+    spec:
+      containers:
+      - name: oauth-proxy
+        image: registry.redhat.io/openshift4/ose-oauth-proxy-rhel9:v4.18
+        args:
+        - --provider=openshift
+        - --openshift-service-account=netpol-operator-controller-manager
+        - --https-address=:8443
+        - --http-address=
+        - --upstream=http://127.0.0.1:8090
+        - --tls-cert=/etc/tls/private/tls.crt
+        - --tls-key=/etc/tls/private/tls.key
+        - --cookie-secret-file=/etc/proxy/secret/cookie
+        # A interface confere este token na API e usa o RBAC do usuário.
+        - --pass-access-token=true
+        - --skip-provider-button=true
+        ports:
+        - name: ui
+          containerPort: 8443
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop: ["ALL"]
+        resources:
+          requests:
+            cpu: 10m
+            memory: 32Mi
+          limits:
+            memory: 128Mi
+        volumeMounts:
+        - name: ui-tls
+          mountPath: /etc/tls/private
+          readOnly: true
+        - name: ui-cookie
+          mountPath: /etc/proxy/secret
+          readOnly: true
+      volumes:
+      - name: ui-tls
+        secret:
+          secretName: netpol-operator-ui-tls
+      - name: ui-cookie
+        secret:
+          secretName: netpol-operator-ui-cookie # criado por make deploy-openshift

@@ -1,0 +1,105 @@
+# Guia de uso
+
+- [Criar um perfil](#criar-um-perfil)
+- [Aplicar a um grupo de namespaces](#aplicar-a-um-grupo-de-namespaces)
+- [Liberar destinos de saída](#liberar-destinos-de-saída)
+- [Namespaces de sistema](#namespaces-de-sistema)
+- [Adotar namespaces que já têm policies](#adotar-namespaces-que-já-têm-policies)
+- [Resolver problemas](#resolver-problemas)
+
+## Criar um perfil
+
+Pela interface, use **Perfis > Novo perfil**. Ela abre com um isolamento de entrada e saída pronto para ajustar. **Validar** submete tudo à API do cluster sem gravar nada, e **Salvar** cria o perfil, que começa em simulação.
+
+Por YAML, parta de [isolamento-padrao.yaml](../config/samples/isolamento-padrao.yaml). O campo `spec` de cada policy é o mesmo de uma NetworkPolicy do Kubernetes.
+
+Mude o modo para `Enforce` depois de conferir o status e a aba **Policies neste cluster**.
+
+## Aplicar a um grupo de namespaces
+
+Todo namespace com a anotação do perfil recebe as policies dele:
+
+```sh
+oc annotate namespace loja-web loja-api netpol.io/profile=isolamento-padrao
+```
+
+Um namespace pode usar vários perfis, separados por vírgula. NetworkPolicies se somam: o que um perfil libera, outro não consegue fechar.
+
+```sh
+oc annotate namespace loja-web --overwrite netpol.io/profile=isolamento-padrao,acesso-redis
+```
+
+Na interface, a aba **Namespaces** faz o mesmo para vários de uma vez e preserva os outros perfis.
+
+Excluir um perfil remove as policies dele de todos os namespaces, que ficam sem essas restrições.
+
+## Liberar destinos de saída
+
+| Destino | Como liberar |
+|---|---|
+| Aplicação ou banco dentro do cluster | Na interface, **Service do cluster**. Em YAML, `namespaceSelector` e `podSelector` com a porta do pod. |
+| Tudo que está fora do cluster | `clusterEgress` do tipo `ExternalNetworks` |
+| Rotas `*.apps` do próprio cluster | `clusterEgress` do tipo `Routes` |
+| API do cluster | `clusterEgress` do tipo `APIServer` |
+| Um servidor específico fora do cluster | `ipBlock` com o IP e a porta |
+
+> [!IMPORTANT]
+> Não libere o ClusterIP de um Service. O OVN-Kubernetes avalia a policy depois de traduzir o ClusterIP para o pod de destino, e a regra não teria efeito. Pelo mesmo motivo, a porta é a do pod: o DNS do OpenShift é 5353, não 53.
+
+Se a rede dos nós também tiver bancos ou outros servidores que as aplicações acessam, use `nodeMatch: Individual` em `ExternalNetworks`. O padrão bloqueia essa rede inteira.
+
+## Namespaces de sistema
+
+`default`, `openshift`, `openshift-*`, `kube-*` e o namespace do operador só recebem policies se o perfil os liberar:
+
+```yaml
+spec:
+  allowedSystemNamespaces: [openshift-gitops]
+```
+
+Sem isso, o namespace anotado aparece como `Blocked` e nada é criado nele. Antes de liberar um deles:
+
+- Mantenha o perfil em `DryRun` até conferir as policies geradas.
+- Pods em host network, como os do etcd e do kube-apiserver, não são afetados por NetworkPolicy.
+- Não encontramos confirmação de que a Red Hat dá suporte a NetworkPolicies próprias em `openshift-*`. Consulte o suporte antes de usar em produção.
+
+## Adotar namespaces que já têm policies
+
+O operador nunca altera nem apaga uma policy que não criou. Como as policies se somam, uma antiga mais aberta continua valendo ao lado das novas. A migração segura é:
+
+1. Aplique o perfil em `Enforce`.
+2. Confira em **Policies em uso** as marcadas como **criada fora do operador**.
+3. Teste a aplicação e então remova as antigas.
+
+## Resolver problemas
+
+Comece pelo status, que tem uma linha por namespace:
+
+```sh
+oc get npp
+oc get npp NOME -o jsonpath='{range .status.namespaces[*]}{.name}{"\t"}{.state}{"\t"}{.message}{"\n"}{end}'
+```
+
+| Estado | Significado | O que fazer |
+|---|---|---|
+| `Applied` | As policies estão em dia | Nada |
+| `DryRun` | O perfil está em simulação | Mude `mode` para `Enforce` quando quiser aplicar |
+| `Blocked` | Namespace de sistema não liberado | Veja [Namespaces de sistema](#namespaces-de-sistema) |
+| `Conflict` | Já existe uma policy com o mesmo nome, criada por outra pessoa | Renomeie uma das duas. O operador tenta de novo a cada 5 minutos. |
+| `Error` | Uma policy é inválida ou a descoberta de IPs falhou | Leia a mensagem. As policies que já existiam continuam como estavam. |
+
+**O namespace está anotado e não aparece no status.** O valor da anotação não corresponde a nenhum perfil. A aba **Namespaces** mostra "perfil não existe".
+
+**A aplicação parou de resolver nomes.** Falta liberar o DNS na saída. A interface avisa quando isso acontece.
+
+**A Route responde 503.** A entrada precisa liberar o router. Se ele for publicado por `HostNetwork`, libere também o grupo `host-network`, como no exemplo.
+
+**A API pública continua acessível a partir dos pods.** O IP público da API não é visível de dentro do cluster. Informe-o em `additionalCIDRs` de `ExternalNetworks`.
+
+**`oc` recusa a alteração de uma NetworkPolicy.** É a trava. Veja [quem pode alterar](configuracao.md#permissões).
+
+Os logs do operador ficam em:
+
+```sh
+oc -n netpol-operator-system logs deployment/netpol-operator-controller-manager -c manager
+```

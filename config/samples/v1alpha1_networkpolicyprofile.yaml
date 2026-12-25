@@ -1,0 +1,23 @@
+# Menor perfil possível, com anotação própria e um namespace de sistema liberado.
+#
+# Ative com: oc annotate namespace <namespace> exemplo.com/rede=fechada
+apiVersion: netpol.io/v1alpha1
+kind: NetworkPolicyProfile
+metadata:
+  name: somente-interno
+spec:
+  description: Só aceita conexões do próprio namespace.
+  mode: DryRun
+  annotation:
+    key: exemplo.com/rede
+    value: fechada
+  allowedSystemNamespaces:
+  - openshift-gitops
+  policies:
+  - name: entrada
+    spec:
+      podSelector: {}
+      policyTypes: [Ingress]
+      ingress:
+      - from:
+        - podSelector: {}

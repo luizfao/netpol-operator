@@ -1,0 +1,36 @@
+# Desenvolvimento
+
+O projeto segue a estrutura do [Operator SDK](https://sdk.operatorframework.io/) para Go.
+
+| Diretório | Conteúdo |
+|---|---|
+| `api/v1alpha1` | Tipos do `NetworkPolicyProfile` |
+| `internal/profile` | Regras do perfil: seleção de namespaces e geração das policies |
+| `internal/cluster` | Descoberta de IPs e cálculo de `clusterEgress` |
+| `internal/controller` | Reconciliação |
+| `internal/ui` | API e páginas da interface, sem etapa de build |
+| `config/openshift` | Instalação completa no OpenShift |
+| `config/admission` | Trava de NetworkPolicies |
+
+## Comandos
+
+```sh
+make test                 # testes com kube-apiserver e etcd reais (envtest)
+make lint
+make manifests generate   # depois de mudar api/ ou os marcadores +kubebuilder
+```
+
+Para rodar o operador e a interface na sua máquina, contra o cluster do contexto atual:
+
+```sh
+make install
+go run ./cmd --ui-bind-address=127.0.0.1:8090 --ui-insecure-no-auth
+```
+
+A interface fica em http://127.0.0.1:8090. Sem login, ela age com as permissões do seu usuário no cluster. Fora do cluster, os nomes da API e das rotas são resolvidos pelo DNS da sua máquina, e o resultado pode diferir do operador instalado.
+
+## Convenções
+
+- Uma decisão que muda a API, as permissões ou as dependências ganha um registro em [decisoes](decisoes/README.md).
+- Mudou um campo, uma permissão ou uma opção? Atualize [configuracao.md](configuracao.md) no mesmo commit.
+- Uma regra de NetworkPolicy sem destino (`to` vazio) libera tudo. Código que gera regras deve falhar em vez de devolver uma assim.

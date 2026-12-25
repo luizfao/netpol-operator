@@ -1,0 +1,7 @@
+# Acesso à interface pelo login do OpenShift. Usado por config/openshift.
+namespace: netpol-operator-system
+namePrefix: netpol-operator-
+resources:
+- service.yaml
+- route.yaml
+- admin_role.yaml

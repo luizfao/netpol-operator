@@ -1,0 +1,5 @@
+## Append samples of your project ##
+resources:
+- isolamento-padrao.yaml
+- v1alpha1_networkpolicyprofile.yaml
+# +kubebuilder:scaffold:manifestskustomizesamples

@@ -1,0 +1,367 @@
+/*
+Licensed under the Apache License, Version 2.0 (the "License").
+*/
+
+package controller
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"maps"
+	"sort"
+	"time"
+
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	"k8s.io/apimachinery/pkg/api/meta"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/types"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/builder"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/controller/controllerutil"
+	"sigs.k8s.io/controller-runtime/pkg/event"
+	"sigs.k8s.io/controller-runtime/pkg/handler"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/controller-runtime/pkg/predicate"
+	"sigs.k8s.io/controller-runtime/pkg/reconcile"
+
+	"github.com/luizfao/netpol-operator/api/v1alpha1"
+	"github.com/luizfao/netpol-operator/internal/cluster"
+	"github.com/luizfao/netpol-operator/internal/profile"
+)
+
+const (
+	// Um conflito só some quando alguém mexe na policy alheia, que não é observada.
+	conflictRetry = 5 * time.Minute
+	// DNS, VIPs e configuração de rede não são observados; os nós são.
+	clusterRefresh = 10 * time.Minute
+)
+
+// NetworkPolicyProfileReconciler aplica cada perfil aos namespaces anotados.
+type NetworkPolicyProfileReconciler struct {
+	client.Client
+	Scheme *runtime.Scheme
+	// OperatorNamespace é tratado como namespace de sistema.
+	OperatorNamespace string
+	// Discover devolve os IPs do cluster para as regras de clusterEgress.
+	Discover func(context.Context) (*cluster.Facts, error)
+}
+
+// +kubebuilder:rbac:groups=netpol.io,resources=networkpolicyprofiles,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=netpol.io,resources=networkpolicyprofiles/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=netpol.io,resources=networkpolicyprofiles/finalizers,verbs=update
+// +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch;patch
+
+// Reconcile leva todos os namespaces do perfil ao estado desejado.
+func (r *NetworkPolicyProfileReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
+	var p v1alpha1.NetworkPolicyProfile
+	if err := r.Get(ctx, req.NamespacedName, &p); err != nil {
+		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	if !p.DeletionTimestamp.IsZero() {
+		// As policies têm ownerReference para o perfil: o garbage collector as remove.
+		return ctrl.Result{}, nil
+	}
+
+	var namespaces corev1.NamespaceList
+	if err := r.List(ctx, &namespaces); err != nil {
+		return ctrl.Result{}, err
+	}
+	owned, err := r.ownedPolicies(ctx, &p)
+	if err != nil {
+		return ctrl.Result{}, err
+	}
+
+	var facts *cluster.Facts
+	var desired []*networkingv1.NetworkPolicy
+	var renderErr, retry error // retry: falha passageira de descoberta, vale tentar de novo
+	if profile.NeedsCluster(&p) {
+		facts, retry = r.Discover(ctx)
+		renderErr = retry
+	}
+	if renderErr == nil {
+		desired, renderErr = profile.Render(&p, facts)
+	}
+
+	var (
+		statuses []v1alpha1.NamespaceStatus
+		errs     []error
+		targets  = map[string]bool{}
+	)
+	for i := range namespaces.Items {
+		ns := &namespaces.Items[i]
+		if !ns.DeletionTimestamp.IsZero() {
+			targets[ns.Name] = true // o próprio namespace está levando as policies embora
+			continue
+		}
+		if !profile.Matches(&p, ns) {
+			continue
+		}
+		if profile.IsSystem(ns.Name, r.OperatorNamespace) && !profile.SystemAllowed(&p, ns.Name) {
+			statuses = append(statuses, v1alpha1.NamespaceStatus{
+				Name: ns.Name, State: v1alpha1.StateBlocked,
+				Message: "namespace de sistema: inclua-o em spec.allowedSystemNamespaces para liberar",
+			})
+			continue
+		}
+		targets[ns.Name] = true
+		if renderErr != nil {
+			// As policies que já existem ficam como estão.
+			statuses = append(statuses, v1alpha1.NamespaceStatus{Name: ns.Name, State: v1alpha1.StateError, Message: renderErr.Error()})
+			continue
+		}
+		st, err := r.syncNamespace(ctx, &p, ns.Name, desired, owned[ns.Name])
+		statuses = append(statuses, st)
+		if err != nil {
+			errs = append(errs, fmt.Errorf("namespace %s: %w", ns.Name, err))
+		}
+	}
+
+	// Namespaces que deixaram de usar o perfil (anotação removida ou liberação retirada).
+	if p.Spec.Mode != v1alpha1.ModeDryRun {
+		for ns, list := range owned {
+			if targets[ns] {
+				continue
+			}
+			for _, np := range list {
+				if err := r.Delete(ctx, np); client.IgnoreNotFound(err) != nil {
+					errs = append(errs, err)
+				}
+			}
+		}
+	}
+
+	if err := r.updateStatus(ctx, &p, statuses); err != nil {
+		errs = append(errs, err)
+	}
+	if retry != nil {
+		errs = append(errs, fmt.Errorf("descobrindo os IPs do cluster: %w", retry))
+	}
+	if err := errors.Join(errs...); err != nil {
+		return ctrl.Result{}, err
+	}
+	for _, s := range statuses {
+		if s.State == v1alpha1.StateConflict {
+			return ctrl.Result{RequeueAfter: conflictRetry}, nil
+		}
+	}
+	if profile.NeedsCluster(&p) {
+		return ctrl.Result{RequeueAfter: clusterRefresh}, nil
+	}
+	return ctrl.Result{}, nil
+}
+
+// ownedPolicies devolve as policies que pertencem ao perfil, por namespace.
+func (r *NetworkPolicyProfileReconciler) ownedPolicies(ctx context.Context, p *v1alpha1.NetworkPolicyProfile) (map[string][]*networkingv1.NetworkPolicy, error) {
+	var list networkingv1.NetworkPolicyList
+	if err := r.List(ctx, &list); err != nil {
+		return nil, err
+	}
+	out := map[string][]*networkingv1.NetworkPolicy{}
+	for i := range list.Items {
+		if np := &list.Items[i]; isOwned(p, np) {
+			out[np.Namespace] = append(out[np.Namespace], np)
+		}
+	}
+	return out, nil
+}
+
+// isOwned aceita o ownerReference ou os labels, para que apagar só um deles
+// à mão não faça o operador perder a policy de vista.
+func isOwned(p *v1alpha1.NetworkPolicyProfile, np *networkingv1.NetworkPolicy) bool {
+	if ref := metav1.GetControllerOf(np); ref != nil {
+		return ref.UID == p.UID
+	}
+	return np.Labels[profile.LabelManagedBy] == profile.ManagerName && np.Labels[profile.LabelProfile] == p.Name
+}
+
+// syncNamespace aplica o perfil em um namespace. Todas as mudanças são antes validadas
+// em dry-run no servidor: aplicar o bloqueio geral e falhar na liberação de DNS, por
+// exemplo, deixaria as aplicações sem rede.
+func (r *NetworkPolicyProfileReconciler) syncNamespace(ctx context.Context, p *v1alpha1.NetworkPolicyProfile, ns string, desired, owned []*networkingv1.NetworkPolicy) (v1alpha1.NamespaceStatus, error) {
+	st := v1alpha1.NamespaceStatus{Name: ns}
+	fail := func(err error) (v1alpha1.NamespaceStatus, error) {
+		st.State, st.Message = v1alpha1.StateError, err.Error()
+		if apierrors.IsInvalid(err) || apierrors.IsForbidden(err) && !apierrors.HasStatusCause(err, corev1.NamespaceTerminatingCause) {
+			// Repetir não resolve um perfil inválido; uma mudança nele dispara nova tentativa.
+			return st, nil
+		}
+		return st, err
+	}
+
+	var create, update []*networkingv1.NetworkPolicy
+	stale := map[string]*networkingv1.NetworkPolicy{}
+	for _, np := range owned {
+		stale[np.Name] = np
+	}
+	for _, tmpl := range desired {
+		want := tmpl.DeepCopy()
+		want.Namespace = ns
+		if err := controllerutil.SetControllerReference(p, want, r.Scheme); err != nil {
+			return fail(err)
+		}
+		have, ok := stale[want.Name]
+		delete(stale, want.Name)
+		if !ok {
+			var other networkingv1.NetworkPolicy
+			err := r.Get(ctx, client.ObjectKeyFromObject(want), &other)
+			if err == nil {
+				st.State = v1alpha1.StateConflict
+				st.Message = fmt.Sprintf("já existe a NetworkPolicy %q, que não foi criada pelo operador; nada foi alterado", want.Name)
+				return st, nil
+			}
+			if !apierrors.IsNotFound(err) {
+				return fail(err)
+			}
+			create = append(create, want)
+			continue
+		}
+		merged := have.DeepCopy()
+		if merged.Labels == nil {
+			merged.Labels = map[string]string{}
+		}
+		maps.Copy(merged.Labels, want.Labels)
+		merged.OwnerReferences = want.OwnerReferences
+		merged.Spec = want.Spec
+		if !equality.Semantic.DeepEqual(have, merged) {
+			update = append(update, merged)
+		}
+	}
+
+	for _, np := range create {
+		if err := r.Create(ctx, np.DeepCopy(), client.DryRunAll); err != nil {
+			return fail(err)
+		}
+	}
+	for _, np := range update {
+		if err := r.Update(ctx, np.DeepCopy(), client.DryRunAll); err != nil {
+			return fail(err)
+		}
+	}
+	if p.Spec.Mode == v1alpha1.ModeDryRun {
+		st.State = v1alpha1.StateDryRun
+		st.Message = fmt.Sprintf("criaria %d, atualizaria %d e removeria %d policies", len(create), len(update), len(stale))
+		return st, nil
+	}
+
+	for _, np := range create {
+		if err := r.Create(ctx, np); err != nil {
+			return fail(err)
+		}
+	}
+	for _, np := range update {
+		if err := r.Update(ctx, np); err != nil {
+			return fail(err)
+		}
+	}
+	for _, np := range stale {
+		if err := r.Delete(ctx, np); client.IgnoreNotFound(err) != nil {
+			return fail(err)
+		}
+	}
+	if n := len(create) + len(update) + len(stale); n > 0 {
+		logf.FromContext(ctx).Info("namespace sincronizado", "namespace", ns,
+			"criadas", len(create), "atualizadas", len(update), "removidas", len(stale))
+	}
+	st.State = v1alpha1.StateApplied
+	return st, nil
+}
+
+func (r *NetworkPolicyProfileReconciler) updateStatus(ctx context.Context, p *v1alpha1.NetworkPolicyProfile, statuses []v1alpha1.NamespaceStatus) error {
+	sort.Slice(statuses, func(i, j int) bool { return statuses[i].Name < statuses[j].Name })
+	before := p.DeepCopy()
+	p.Status.ObservedGeneration = p.Generation
+	p.Status.Namespaces = statuses
+	p.Status.MatchedNamespaces = int32(len(statuses))
+	p.Status.AppliedNamespaces = 0
+	problems := 0
+	for _, s := range statuses {
+		switch s.State {
+		case v1alpha1.StateApplied:
+			p.Status.AppliedNamespaces++
+		case v1alpha1.StateDryRun:
+		default:
+			problems++
+		}
+	}
+	cond := metav1.Condition{
+		Type: "Ready", Status: metav1.ConditionTrue, Reason: "Synced",
+		Message: "perfil em dia em todos os namespaces anotados", ObservedGeneration: p.Generation,
+	}
+	switch {
+	case problems > 0:
+		cond.Status, cond.Reason = metav1.ConditionFalse, "NamespacesPending"
+		cond.Message = fmt.Sprintf("%d namespace(s) sem as policies; veja status.namespaces", problems)
+	case p.Spec.Mode == v1alpha1.ModeDryRun:
+		cond.Reason, cond.Message = "DryRun", "modo de simulação: nada é alterado no cluster"
+	}
+	meta.SetStatusCondition(&p.Status.Conditions, cond)
+	if equality.Semantic.DeepEqual(before.Status, p.Status) {
+		return nil
+	}
+	return client.IgnoreNotFound(r.Status().Patch(ctx, p, client.MergeFrom(before)))
+}
+
+// profilesForNamespace é chamado com o objeto antigo e com o novo em cada atualização,
+// então remover a anotação também dispara o perfil que estava nela.
+func (r *NetworkPolicyProfileReconciler) profilesForNamespace(ctx context.Context, obj client.Object) []reconcile.Request {
+	ns, ok := obj.(*corev1.Namespace)
+	if !ok {
+		return nil
+	}
+	var list v1alpha1.NetworkPolicyProfileList
+	if err := r.List(ctx, &list); err != nil {
+		logf.FromContext(ctx).Error(err, "falha ao listar perfis")
+		return nil
+	}
+	var reqs []reconcile.Request
+	for i := range list.Items {
+		if profile.Matches(&list.Items[i], ns) {
+			reqs = append(reqs, reconcile.Request{NamespacedName: types.NamespacedName{Name: list.Items[i].Name}})
+		}
+	}
+	return reqs
+}
+
+// profilesUsingCluster são os perfis a recalcular quando um nó entra, sai ou muda de IP.
+func (r *NetworkPolicyProfileReconciler) profilesUsingCluster(ctx context.Context, _ client.Object) []reconcile.Request {
+	var list v1alpha1.NetworkPolicyProfileList
+	if err := r.List(ctx, &list); err != nil {
+		logf.FromContext(ctx).Error(err, "falha ao listar perfis")
+		return nil
+	}
+	var reqs []reconcile.Request
+	for i := range list.Items {
+		if profile.NeedsCluster(&list.Items[i]) {
+			reqs = append(reqs, reconcile.Request{NamespacedName: types.NamespacedName{Name: list.Items[i].Name}})
+		}
+	}
+	return reqs
+}
+
+// nodeAddressChanged ignora os heartbeats dos nós, que são frequentes.
+var nodeAddressChanged = predicate.Funcs{UpdateFunc: func(e event.UpdateEvent) bool {
+	before, ok1 := e.ObjectOld.(*corev1.Node)
+	after, ok2 := e.ObjectNew.(*corev1.Node)
+	return !ok1 || !ok2 || !equality.Semantic.DeepEqual(before.Status.Addresses, after.Status.Addresses) ||
+		!equality.Semantic.DeepEqual(before.Spec.PodCIDRs, after.Spec.PodCIDRs)
+}}
+
+// SetupWithManager registra o controlador.
+func (r *NetworkPolicyProfileReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	return ctrl.NewControllerManagedBy(mgr).
+		For(&v1alpha1.NetworkPolicyProfile{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
+		Owns(&networkingv1.NetworkPolicy{}). // desfaz alterações manuais
+		Watches(&corev1.Namespace{}, handler.EnqueueRequestsFromMapFunc(r.profilesForNamespace),
+			builder.WithPredicates(predicate.AnnotationChangedPredicate{})).
+		Watches(&corev1.Node{}, handler.EnqueueRequestsFromMapFunc(r.profilesUsingCluster),
+			builder.WithPredicates(nodeAddressChanged)).
+		Named("networkpolicyprofile").
+		Complete(r)
+}

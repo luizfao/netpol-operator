@@ -1,0 +1,40 @@
+# Só altera NetworkPolicies quem também pode alterar perfis (networkpolicyprofiles).
+#
+# O papel padrão "edit" permite criar e apagar NetworkPolicies no próprio namespace. Como elas
+# são aditivas, um usuário poderia abrir o que o perfil fechou, e o RBAC não tem como negar.
+#
+# Contas da plataforma (kube-system, openshift-*) ficam de fora: o garbage collector, o
+# controlador de namespaces, o OpenShift GitOps e os operadores da Red Hat precisam continuar
+# funcionando. Qualquer outra automação precisa receber o ClusterRole netpol-operator-admin.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: netpol-operator-networkpolicy-guard
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["networking.k8s.io"]
+      apiVersions: ["*"]
+      operations: ["CREATE", "UPDATE", "DELETE"]
+      resources: ["networkpolicies"]
+  matchConditions:
+  - name: nao-e-conta-da-plataforma
+    expression: >-
+      !(request.userInfo.username in ['system:apiserver', 'system:kube-controller-manager']) &&
+      !request.userInfo.username.startsWith('system:serviceaccount:kube-system:') &&
+      !request.userInfo.username.startsWith('system:serviceaccount:openshift-')
+  validations:
+  - expression: "authorizer.group('netpol.io').resource('networkpolicyprofiles').check('update').allowed()"
+    reason: Forbidden
+    message: >-
+      As NetworkPolicies deste cluster são geridas pelo netpol-operator. Peça a mudança a um
+      administrador, que pode alterá-la no perfil (NetworkPolicyProfile).
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: netpol-operator-networkpolicy-guard
+spec:
+  policyName: netpol-operator-networkpolicy-guard
+  validationActions: ["Deny"]

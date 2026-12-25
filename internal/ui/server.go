@@ -1,0 +1,437 @@
+// Package ui serve a interface web do operador e a API que ela usa.
+package ui
+
+import (
+	"cmp"
+	"context"
+	"embed"
+	"encoding/json"
+	"errors"
+	"io"
+	"io/fs"
+	"net"
+	"net/http"
+	"slices"
+	"strings"
+	"time"
+
+	authnv1 "k8s.io/api/authentication/v1"
+	authzv1 "k8s.io/api/authorization/v1"
+	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	logf "sigs.k8s.io/controller-runtime/pkg/log"
+	"sigs.k8s.io/yaml"
+
+	"github.com/luizfao/netpol-operator/api/v1alpha1"
+	"github.com/luizfao/netpol-operator/internal/cluster"
+	"github.com/luizfao/netpol-operator/internal/profile"
+)
+
+//go:embed static
+var static embed.FS
+
+var metaCreate = metav1.CreateOptions{}
+
+const maxBody = 1 << 20
+
+// Server é um Runnable do manager.
+type Server struct {
+	Addr              string
+	Client            client.Client
+	Auth              Authorizer
+	OperatorNamespace string
+	Discover          func(context.Context) (*cluster.Facts, error)
+}
+
+// NeedLeaderElection deixa a interface disponível em todas as réplicas.
+func (*Server) NeedLeaderElection() bool { return false }
+
+// Start atende até o contexto terminar.
+func (s *Server) Start(ctx context.Context) error {
+	ln, err := net.Listen("tcp", s.Addr)
+	if err != nil {
+		return err
+	}
+	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	go func() {
+		<-ctx.Done()
+		stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+		_ = srv.Shutdown(stop)
+	}()
+	logf.FromContext(ctx).WithName("ui").Info("interface no ar", "endereço", ln.Addr().String())
+	if err := srv.Serve(ln); !errors.Is(err, http.ErrServerClosed) {
+		return err
+	}
+	return nil
+}
+
+type httpError struct {
+	code int
+	msg  string
+}
+
+func (e *httpError) Error() string { return e.msg }
+
+type apiFunc func(r *http.Request, u *authnv1.UserInfo) (any, error)
+
+// Handler monta as rotas.
+func (s *Server) Handler() http.Handler {
+	mux := http.NewServeMux()
+	files, _ := fs.Sub(static, "static")
+	mux.Handle("GET /", http.FileServerFS(files))
+	mux.Handle("GET /api/me", s.api(s.me))
+	mux.Handle("GET /api/policies", s.api(s.listPolicies))
+	mux.Handle("GET /api/cluster", s.api(s.getCluster))
+	mux.Handle("GET /api/profiles", s.api(s.listProfiles))
+	mux.Handle("PUT /api/profiles/{name}", s.api(s.saveProfile))
+	mux.Handle("DELETE /api/profiles/{name}", s.api(s.deleteProfile))
+	mux.Handle("PUT /api/namespaces/{name}/profiles/{profile}", s.api(s.assign(true)))
+	mux.Handle("DELETE /api/namespaces/{name}/profiles/{profile}", s.api(s.assign(false)))
+	mux.Handle("POST /api/preview", s.api(s.preview))
+	mux.Handle("POST /api/yaml/render", s.api(renderYAML))
+	mux.Handle("POST /api/yaml/parse", s.api(parseYAML))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		h := w.Header()
+		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
+		h.Set("X-Content-Type-Options", "nosniff")
+		h.Set("Referrer-Policy", "no-referrer")
+		h.Set("Cache-Control", "no-store")
+		mux.ServeHTTP(w, r)
+	})
+}
+
+func (s *Server) api(fn apiFunc) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		res, err := func() (any, error) {
+			// A sessão do oauth-proxy é um cookie. Um cabeçalho próprio não pode ser enviado
+			// por outro site sem CORS, que não é habilitado aqui, e isso barra CSRF.
+			if r.Method != http.MethodGet && r.Header.Get("X-Netpol-Ui") == "" {
+				return nil, &httpError{http.StatusForbidden, "cabeçalho X-Netpol-Ui ausente"}
+			}
+			u, err := s.Auth.Authenticate(r)
+			if err != nil {
+				return nil, err
+			}
+			if u == nil {
+				return nil, &httpError{http.StatusUnauthorized, "sessão ausente ou expirada; entre novamente"}
+			}
+			r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+			return fn(r, u)
+		}()
+		w.Header().Set("Content-Type", "application/json; charset=utf-8")
+		if err != nil {
+			code := http.StatusInternalServerError
+			var he *httpError
+			var st apierrors.APIStatus
+			switch {
+			case errors.As(err, &he):
+				code = he.code
+			case errors.As(err, &st) && st.Status().Code >= 400:
+				code = int(st.Status().Code)
+			}
+			if code >= 500 {
+				logf.FromContext(r.Context()).WithName("ui").Error(err, "falha na requisição", "rota", r.URL.Path)
+			}
+			w.WriteHeader(code)
+			res = map[string]string{"error": err.Error()}
+		}
+		_ = json.NewEncoder(w).Encode(res)
+	})
+}
+
+const profileResource = "networkpolicyprofiles"
+
+func (s *Server) require(ctx context.Context, u *authnv1.UserInfo, verb, group, resource, name string) error {
+	ok, err := s.Auth.Allowed(ctx, u, authzv1.ResourceAttributes{Verb: verb, Group: group, Resource: resource, Name: name})
+	if err != nil {
+		return err
+	}
+	if !ok {
+		return &httpError{http.StatusForbidden, "seu usuário não tem permissão de " + verb + " em " + resource}
+	}
+	return nil
+}
+
+// me diz à tela o que mostrar. A autorização de verdade é refeita em cada rota.
+func (s *Server) me(r *http.Request, u *authnv1.UserInfo) (any, error) {
+	admin := true
+	for _, a := range []authzv1.ResourceAttributes{
+		{Verb: "update", Group: v1alpha1.GroupVersion.Group, Resource: profileResource},
+		{Verb: "patch", Resource: "namespaces"},
+		{Verb: "list", Resource: "nodes"},
+		{Verb: "list", Resource: "services"},
+	} {
+		ok, err := s.Auth.Allowed(r.Context(), u, a)
+		if err != nil {
+			return nil, err
+		}
+		admin = admin && ok
+	}
+	return map[string]any{"user": u.Username, "admin": admin}, nil
+}
+
+// PolicyView é uma NetworkPolicy existente, de qualquer origem.
+type PolicyView struct {
+	Namespace string `json:"namespace"`
+	Name      string `json:"name"`
+	// Profile é vazio quando a policy não foi criada pelo operador.
+	Profile string `json:"profile,omitempty"`
+	YAML    string `json:"yaml"`
+}
+
+// listPolicies devolve só as policies dos namespaces em que o usuário pode listá-las.
+func (s *Server) listPolicies(r *http.Request, u *authnv1.UserInfo) (any, error) {
+	ctx := r.Context()
+	attr := authzv1.ResourceAttributes{Verb: "list", Group: networkingv1.GroupName, Resource: "networkpolicies"}
+	all, err := s.Auth.Allowed(ctx, u, attr)
+	if err != nil {
+		return nil, err
+	}
+	var list networkingv1.NetworkPolicyList
+	if err := s.Client.List(ctx, &list); err != nil {
+		return nil, err
+	}
+	allowed := map[string]bool{}
+	out := []PolicyView{}
+	for i := range list.Items {
+		np := &list.Items[i]
+		if !all {
+			ok, seen := allowed[np.Namespace]
+			if !seen {
+				attr.Namespace = np.Namespace
+				if ok, err = s.Auth.Allowed(ctx, u, attr); err != nil {
+					return nil, err
+				}
+				allowed[np.Namespace] = ok
+			}
+			if !ok {
+				continue
+			}
+		}
+		metadata := map[string]any{"name": np.Name, "namespace": np.Namespace}
+		if len(np.Labels) > 0 {
+			metadata["labels"] = np.Labels
+		}
+		doc, err := policyYAML(np, metadata)
+		if err != nil {
+			return nil, err
+		}
+		v := PolicyView{Namespace: np.Namespace, Name: np.Name, YAML: doc}
+		if np.Labels[profile.LabelManagedBy] == profile.ManagerName {
+			v.Profile = np.Labels[profile.LabelProfile]
+		}
+		out = append(out, v)
+	}
+	slices.SortFunc(out, func(a, b PolicyView) int {
+		return cmp.Or(cmp.Compare(a.Namespace, b.Namespace), cmp.Compare(a.Name, b.Name))
+	})
+	return out, nil
+}
+
+func policyYAML(np *networkingv1.NetworkPolicy, metadata map[string]any) (string, error) {
+	doc, err := yaml.Marshal(map[string]any{
+		"apiVersion": "networking.k8s.io/v1", "kind": "NetworkPolicy", "metadata": metadata, "spec": np.Spec,
+	})
+	return string(doc), err
+}
+
+func (s *Server) getCluster(r *http.Request, u *authnv1.UserInfo) (any, error) {
+	for _, res := range []string{"namespaces", "nodes", "services"} {
+		if err := s.require(r.Context(), u, "list", "", res, ""); err != nil {
+			return nil, err
+		}
+	}
+	return s.inventory(r.Context())
+}
+
+func (s *Server) listProfiles(r *http.Request, u *authnv1.UserInfo) (any, error) {
+	if err := s.require(r.Context(), u, "list", v1alpha1.GroupVersion.Group, profileResource, ""); err != nil {
+		return nil, err
+	}
+	var l v1alpha1.NetworkPolicyProfileList
+	if err := s.Client.List(r.Context(), &l); err != nil {
+		return nil, err
+	}
+	slices.SortFunc(l.Items, func(a, b v1alpha1.NetworkPolicyProfile) int { return strings.Compare(a.Name, b.Name) })
+	for i := range l.Items {
+		l.Items[i].ManagedFields = nil
+	}
+	return l.Items, nil
+}
+
+// saveProfile cria ou substitui o spec. Com ?dryRun=true só valida. As policies passam
+// pela validação do kube-apiserver antes de gravar, para o erro aparecer na tela.
+func (s *Server) saveProfile(r *http.Request, u *authnv1.UserInfo) (any, error) {
+	ctx, name := r.Context(), r.PathValue("name")
+	var in v1alpha1.NetworkPolicyProfile
+	if err := decode(r.Body, &in); err != nil {
+		return nil, err
+	}
+	if in.Name != name {
+		return nil, &httpError{http.StatusBadRequest, "o nome do perfil não confere com o endereço"}
+	}
+	create := in.ResourceVersion == ""
+	verb := "update"
+	if create {
+		verb = "create"
+	}
+	if err := s.require(ctx, u, verb, v1alpha1.GroupVersion.Group, profileResource, name); err != nil {
+		return nil, err
+	}
+	policies, err := s.render(ctx, &in)
+	if err != nil {
+		return nil, err
+	}
+	for _, np := range policies {
+		np.Name, np.GenerateName, np.Namespace = "", "netpol-ui-", metav1.NamespaceDefault
+		if err := s.Client.Create(ctx, np, client.DryRunAll); err != nil {
+			return nil, err
+		}
+	}
+
+	var dry []client.CreateOption
+	var dryUpdate []client.UpdateOption
+	if r.URL.Query().Get("dryRun") == "true" {
+		dry, dryUpdate = append(dry, client.DryRunAll), append(dryUpdate, client.DryRunAll)
+	}
+	obj := &v1alpha1.NetworkPolicyProfile{ObjectMeta: metav1.ObjectMeta{Name: name}, Spec: in.Spec}
+	if create {
+		if err := s.Client.Create(ctx, obj, dry...); err != nil {
+			return nil, err
+		}
+		return obj, nil
+	}
+	if err := s.Client.Get(ctx, client.ObjectKey{Name: name}, obj); err != nil {
+		return nil, err
+	}
+	obj.Spec, obj.ResourceVersion = in.Spec, in.ResourceVersion // recusa se alguém editou no meio
+	if err := s.Client.Update(ctx, obj, dryUpdate...); err != nil {
+		return nil, err
+	}
+	return obj, nil
+}
+
+func (s *Server) render(ctx context.Context, p *v1alpha1.NetworkPolicyProfile) ([]*networkingv1.NetworkPolicy, error) {
+	var facts *cluster.Facts
+	if profile.NeedsCluster(p) {
+		var err error
+		if facts, err = s.Discover(ctx); err != nil {
+			return nil, err
+		}
+	}
+	out, err := profile.Render(p, facts)
+	if err != nil {
+		return nil, &httpError{http.StatusUnprocessableEntity, err.Error()}
+	}
+	return out, nil
+}
+
+// preview mostra as NetworkPolicies como ficariam neste cluster, com os IPs já calculados.
+func (s *Server) preview(r *http.Request, u *authnv1.UserInfo) (any, error) {
+	// O resultado revela os IPs dos nós.
+	if err := s.require(r.Context(), u, "list", "", "nodes", ""); err != nil {
+		return nil, err
+	}
+	var p v1alpha1.NetworkPolicyProfile
+	if err := decode(r.Body, &p); err != nil {
+		return nil, err
+	}
+	list, err := s.render(r.Context(), &p)
+	if err != nil {
+		return nil, err
+	}
+	docs := make([]string, 0, len(list))
+	for _, np := range list {
+		doc, err := policyYAML(np, map[string]any{"name": np.Name, "labels": np.Labels})
+		if err != nil {
+			return nil, err
+		}
+		docs = append(docs, doc)
+	}
+	return map[string]string{"yaml": strings.Join(docs, "---\n")}, nil
+}
+
+func (s *Server) deleteProfile(r *http.Request, u *authnv1.UserInfo) (any, error) {
+	name := r.PathValue("name")
+	if err := s.require(r.Context(), u, "delete", v1alpha1.GroupVersion.Group, profileResource, name); err != nil {
+		return nil, err
+	}
+	return map[string]bool{"ok": true}, s.Client.Delete(r.Context(), &v1alpha1.NetworkPolicyProfile{ObjectMeta: metav1.ObjectMeta{Name: name}})
+}
+
+// assign põe ou tira o perfil da anotação do namespace, preservando os outros perfis.
+func (s *Server) assign(add bool) apiFunc {
+	return func(r *http.Request, u *authnv1.UserInfo) (any, error) {
+		ctx := r.Context()
+		if err := s.require(ctx, u, "patch", "", "namespaces", r.PathValue("name")); err != nil {
+			return nil, err
+		}
+		var p v1alpha1.NetworkPolicyProfile
+		if err := s.Client.Get(ctx, client.ObjectKey{Name: r.PathValue("profile")}, &p); err != nil {
+			return nil, err
+		}
+		var ns corev1.Namespace
+		if err := s.Client.Get(ctx, client.ObjectKey{Name: r.PathValue("name")}, &ns); err != nil {
+			return nil, err
+		}
+		key, value := profile.Trigger(&p)
+		before := ns.DeepCopy()
+		values := slices.DeleteFunc(profile.Values(ns.Annotations[key]), func(v string) bool { return v == value })
+		if add {
+			values = append(values, value)
+		}
+		if ns.Annotations == nil {
+			ns.Annotations = map[string]string{}
+		}
+		if len(values) == 0 {
+			delete(ns.Annotations, key)
+		} else {
+			ns.Annotations[key] = strings.Join(values, ",")
+		}
+		// Trava otimista: duas pessoas mudando perfis do mesmo namespace não se sobrescrevem.
+		patch := client.MergeFromWithOptions(before, client.MergeFromWithOptimisticLock{})
+		return map[string]bool{"ok": true}, s.Client.Patch(ctx, &ns, patch)
+	}
+}
+
+func renderYAML(r *http.Request, _ *authnv1.UserInfo) (any, error) {
+	var p v1alpha1.NetworkPolicyProfile
+	if err := decode(r.Body, &p); err != nil {
+		return nil, err
+	}
+	out, err := yaml.Marshal(map[string]any{
+		"apiVersion": v1alpha1.GroupVersion.String(), "kind": "NetworkPolicyProfile",
+		"metadata": map[string]string{"name": p.Name}, "spec": p.Spec,
+	})
+	return map[string]string{"yaml": string(out)}, err
+}
+
+func parseYAML(r *http.Request, _ *authnv1.UserInfo) (any, error) {
+	var in struct {
+		YAML string `json:"yaml"`
+	}
+	if err := decode(r.Body, &in); err != nil {
+		return nil, err
+	}
+	var p v1alpha1.NetworkPolicyProfile
+	if err := yaml.UnmarshalStrict([]byte(in.YAML), &p); err != nil {
+		return nil, &httpError{http.StatusBadRequest, "YAML inválido: " + err.Error()}
+	}
+	if p.Kind != "NetworkPolicyProfile" || p.APIVersion != v1alpha1.GroupVersion.String() {
+		return nil, &httpError{http.StatusBadRequest, "o YAML precisa ser um NetworkPolicyProfile de " + v1alpha1.GroupVersion.String()}
+	}
+	return p, nil
+}
+
+func decode(body io.Reader, into any) error {
+	d := json.NewDecoder(body)
+	d.DisallowUnknownFields()
+	if err := d.Decode(into); err != nil {
+		return &httpError{http.StatusBadRequest, "requisição inválida: " + err.Error()}
+	}
+	return nil
+}

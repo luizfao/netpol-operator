@@ -1,0 +1,14 @@
+# Instalação completa no OpenShift: operador, interface com login e trava de NetworkPolicies.
+# Para instalar sem a trava, retire ../admission.
+resources:
+- ../default
+- ../ui
+- ../admission
+
+patches:
+- path: serviceaccount_patch.yaml
+- path: deployment_patch.yaml
+- target:
+    kind: Deployment
+    name: netpol-operator-controller-manager
+  path: args_patch.yaml

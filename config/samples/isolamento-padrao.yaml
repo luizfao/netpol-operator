@@ -1,0 +1,69 @@
+# Isolamento padrão de um namespace de aplicação. Serve em qualquer cluster OpenShift sem
+# trocar IPs: os de clusterEgress são descobertos pelo operador.
+#
+# Ative com: oc annotate namespace <namespace> netpol.io/profile=isolamento-padrao
+apiVersion: netpol.io/v1alpha1
+kind: NetworkPolicyProfile
+metadata:
+  name: isolamento-padrao
+spec:
+  description: Entrada só do próprio namespace, do router e do monitoramento. Saída para DNS, próprio namespace, rotas e fora do cluster.
+  # Comece em DryRun, confira o status e só então mude para Enforce.
+  mode: DryRun
+  policies:
+  - name: entrada
+    spec:
+      podSelector: {}
+      policyTypes: [Ingress]
+      ingress:
+      # Pods do próprio namespace
+      - from:
+        - podSelector: {}
+      # Router do OpenShift
+      - from:
+        - namespaceSelector:
+            matchLabels:
+              policy-group.network.openshift.io/ingress: ""
+      # Componentes em host network, como o router publicado por HostNetwork
+      - from:
+        - namespaceSelector:
+            matchLabels:
+              policy-group.network.openshift.io/host-network: ""
+          podSelector: {}
+      # Monitoramento da plataforma e das aplicações
+      - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-monitoring
+      - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-user-workload-monitoring
+  - name: saida
+    spec:
+      podSelector: {}
+      policyTypes: [Egress]
+      egress:
+      # DNS do cluster. A porta é a do pod (5353), não a do Service (53).
+      - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-dns
+          podSelector:
+            matchLabels:
+              dns.operator.openshift.io/daemonset-dns: default
+        ports:
+        - protocol: UDP
+          port: 5353
+        - protocol: TCP
+          port: 5353
+      # Pods do próprio namespace
+      - to:
+        - podSelector: {}
+    clusterEgress:
+    # Tudo que está fora do cluster; pods, Services, nós e API ficam bloqueados.
+    # Um IP público da API, se houver, não é visível de dentro do cluster e precisa
+    # ser informado em additionalCIDRs.
+    - type: ExternalNetworks
+    # Rotas *.apps, só em 80 e 443
+    - type: Routes
