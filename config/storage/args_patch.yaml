@@ -1,0 +1,7 @@
+# O container "manager" é o índice 1: em config/openshift, o oauth-proxy fica na frente.
+- op: test
+  path: /spec/template/spec/containers/1/name
+  value: manager
+- op: add
+  path: /spec/template/spec/containers/1/args/-
+  value: --data-dir=/data

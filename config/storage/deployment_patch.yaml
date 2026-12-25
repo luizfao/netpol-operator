@@ -1,0 +1,21 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: netpol-operator-controller-manager
+  namespace: netpol-operator-system
+spec:
+  # Um pod novo não pode abrir os dados enquanto o antigo ainda grava.
+  strategy:
+    type: Recreate
+    rollingUpdate: null
+  template:
+    spec:
+      containers:
+      - name: manager
+        volumeMounts:
+        - name: data
+          mountPath: /data
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: netpol-operator-data

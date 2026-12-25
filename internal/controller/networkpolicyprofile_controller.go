@@ -33,6 +33,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/reconcile"
 
 	"github.com/luizfao/netpol-operator/api/v1alpha1"
+	"github.com/luizfao/netpol-operator/internal/audit"
 	"github.com/luizfao/netpol-operator/internal/cluster"
 	"github.com/luizfao/netpol-operator/internal/profile"
 )
@@ -52,6 +53,8 @@ type NetworkPolicyProfileReconciler struct {
 	OperatorNamespace string
 	// Discover devolve os IPs do cluster para as regras de clusterEgress.
 	Discover func(context.Context) (*cluster.Facts, error)
+	// Audit recebe cada alteração feita nas NetworkPolicies. Opcional.
+	Audit audit.Recorder
 }
 
 // +kubebuilder:rbac:groups=netpol.luizfao.github.io,resources=networkpolicyprofiles,verbs=get;list;watch;create;update;delete
@@ -146,7 +149,7 @@ func (r *NetworkPolicyProfileReconciler) Reconcile(ctx context.Context, req ctrl
 				continue
 			}
 			for _, np := range list {
-				if err := r.Delete(ctx, np); client.IgnoreNotFound(err) != nil {
+				if err := r.deletePolicy(ctx, &p, np, "o namespace deixou de ser escolhido pelo perfil"); err != nil {
 					errs = append(errs, err)
 				}
 			}
@@ -220,6 +223,7 @@ func (r *NetworkPolicyProfileReconciler) syncNamespace(ctx context.Context, p *v
 	}
 
 	var create, update []*networkingv1.NetworkPolicy
+	current := map[string]*networkingv1.NetworkPolicy{}
 	stale := map[string]*networkingv1.NetworkPolicy{}
 	for _, np := range owned {
 		stale[np.Name] = np
@@ -260,6 +264,7 @@ func (r *NetworkPolicyProfileReconciler) syncNamespace(ctx context.Context, p *v
 		merged.Spec = want.Spec
 		if !equality.Semantic.DeepEqual(have, merged) {
 			update = append(update, merged)
+			current[want.Name] = have
 		}
 	}
 
@@ -280,17 +285,23 @@ func (r *NetworkPolicyProfileReconciler) syncNamespace(ctx context.Context, p *v
 	}
 
 	for _, np := range create {
-		if err := r.Create(ctx, np); err != nil {
+		err := r.Create(ctx, np)
+		r.record(ctx, p, nil, np, err, "")
+		if err != nil {
 			return fail(err)
 		}
 	}
 	for _, np := range update {
-		if err := r.Update(ctx, np); err != nil {
+		err := r.Update(ctx, np)
+		if !apierrors.IsConflict(err) { // o cache estava atrasado; a próxima tentativa registra
+			r.record(ctx, p, current[np.Name], np, err, "")
+		}
+		if err != nil {
 			return fail(err)
 		}
 	}
 	for _, np := range stale {
-		if err := r.Delete(ctx, np); client.IgnoreNotFound(err) != nil {
+		if err := r.deletePolicy(ctx, p, np, "a policy saiu do perfil"); err != nil {
 			return fail(err)
 		}
 	}
@@ -300,6 +311,33 @@ func (r *NetworkPolicyProfileReconciler) syncNamespace(ctx context.Context, p *v
 	}
 	st.State = v1alpha1.StateApplied
 	return st, nil
+}
+
+func (r *NetworkPolicyProfileReconciler) deletePolicy(ctx context.Context, p *v1alpha1.NetworkPolicyProfile, np *networkingv1.NetworkPolicy, reason string) error {
+	err := r.Delete(ctx, np)
+	if apierrors.IsNotFound(err) {
+		return nil // outra pessoa apagou antes; não é uma ação do operador
+	}
+	r.record(ctx, p, np, nil, err, reason)
+	return err
+}
+
+// record registra o que o operador fez e a versão do perfil que motivou.
+func (r *NetworkPolicyProfileReconciler) record(ctx context.Context, p *v1alpha1.NetworkPolicyProfile, before, after client.Object, err error, reason string) {
+	if r.Audit == nil {
+		return
+	}
+	e := audit.Change(audit.SourceOperator, before, after)
+	e.Actor.User, e.Profile = "netpol-operator", p.Name
+	e.Message = fmt.Sprintf("perfil %s, geração %d", p.Name, p.Generation)
+	if reason != "" {
+		e.Message += ": " + reason
+	}
+	if err != nil {
+		e.Result = audit.ResultError
+		e.Message += ": " + err.Error()
+	}
+	r.Audit.Record(ctx, e)
 }
 
 func (r *NetworkPolicyProfileReconciler) updateStatus(ctx context.Context, p *v1alpha1.NetworkPolicyProfile, statuses []v1alpha1.NamespaceStatus) error {

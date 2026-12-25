@@ -7,6 +7,7 @@ import (
 	authnv1 "k8s.io/api/authentication/v1"
 	authzv1 "k8s.io/api/authorization/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/luizfao/netpol-operator/api/v1alpha1"
 )
@@ -58,7 +59,9 @@ func (s *Server) createTest(r *http.Request, u *authnv1.UserInfo) (any, error) {
 	if err := decode(r.Body, &t.Spec); err != nil {
 		return nil, err
 	}
-	return t, s.Client.Create(r.Context(), t)
+	err := s.Client.Create(r.Context(), t)
+	s.recordChange(r, u, nil, t, err)
+	return t, err
 }
 
 func (s *Server) deleteTest(r *http.Request, u *authnv1.UserInfo) (any, error) {
@@ -66,6 +69,11 @@ func (s *Server) deleteTest(r *http.Request, u *authnv1.UserInfo) (any, error) {
 	if err := s.requireTests(r, u, "delete", ns); err != nil {
 		return nil, err
 	}
-	return map[string]bool{"ok": true}, s.Client.Delete(r.Context(),
-		&v1alpha1.NetworkPolicyTest{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: r.PathValue("name")}})
+	t := &v1alpha1.NetworkPolicyTest{}
+	if err := s.Client.Get(r.Context(), client.ObjectKey{Namespace: ns, Name: r.PathValue("name")}, t); err != nil {
+		return nil, err
+	}
+	err := s.Client.Delete(r.Context(), t)
+	s.recordChange(r, u, t, nil, err)
+	return map[string]bool{"ok": true}, err
 }

@@ -44,6 +44,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	netpolv1alpha1 "github.com/luizfao/netpol-operator/api/v1alpha1"
+	"github.com/luizfao/netpol-operator/internal/audit"
 	"github.com/luizfao/netpol-operator/internal/cluster"
 	"github.com/luizfao/netpol-operator/internal/nettest"
 	// +kubebuilder:scaffold:imports
@@ -60,6 +61,7 @@ var (
 	k8sClient client.Client
 
 	discoverFails   atomic.Bool
+	auditStore      *audit.Store
 	cacheHasService func(ns, name string) bool
 )
 
@@ -103,9 +105,11 @@ var _ = BeforeSuite(func() {
 	installOperatorAccess()
 	mgr, err := ctrl.NewManager(operatorConfig(), ctrl.Options{Scheme: scheme.Scheme, Metrics: metricsserver.Options{BindAddress: "0"}})
 	Expect(err).NotTo(HaveOccurred())
+	auditStore, err = audit.Open("", nil, 0)
+	Expect(err).NotTo(HaveOccurred())
 	discover := cluster.Discoverer{Reader: mgr.GetAPIReader(), Resolver: net.DefaultResolver}.Discover
 	Expect((&NetworkPolicyProfileReconciler{
-		Client: mgr.GetClient(), Scheme: mgr.GetScheme(),
+		Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Audit: auditStore,
 		Discover: func(ctx context.Context) (*cluster.Facts, error) {
 			if discoverFails.Load() {
 				return nil, errors.New("falha simulada")

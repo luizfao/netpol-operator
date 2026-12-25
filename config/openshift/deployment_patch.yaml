@@ -45,7 +45,15 @@ spec:
         - name: ui-cookie
           mountPath: /etc/proxy/secret
           readOnly: true
+      - name: manager
+        volumeMounts:
+        - name: audit-tls
+          mountPath: /etc/audit/tls
+          readOnly: true
       volumes:
+      - name: audit-tls
+        secret:
+          secretName: netpol-operator-audit-tls # emitido por causa de config/audit/service.yaml
       - name: ui-tls
         secret:
           secretName: netpol-operator-ui-tls
