@@ -104,7 +104,7 @@ generate: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and
 
 .PHONY: patternfly
 patternfly: ## Regenerate the PatternFly subset embedded in the UI (needs Node.js).
-	cd hack/patternfly && npm ci --no-audit --no-fund && node build.mjs
+	cd hack/patternfly && npm ci --ignore-scripts --no-audit --no-fund && node build.mjs
 
 .PHONY: fmt
 fmt: ## Run go fmt against code.
