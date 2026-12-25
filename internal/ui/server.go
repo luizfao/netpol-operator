@@ -28,6 +28,7 @@ import (
 
 	"github.com/luizfao/netpol-operator/api/v1alpha1"
 	"github.com/luizfao/netpol-operator/internal/cluster"
+	"github.com/luizfao/netpol-operator/internal/discovery"
 	"github.com/luizfao/netpol-operator/internal/profile"
 )
 
@@ -45,6 +46,10 @@ type Server struct {
 	Auth              Authorizer
 	OperatorNamespace string
 	Discover          func(context.Context) (*cluster.Facts, error)
+	// Traffic guarda as coletas de tráfego; nil desliga a descoberta.
+	Traffic *discovery.Manager
+	// OnTraffic é avisado de cada ação na descoberta, inclusive das recusadas (err diz por quê).
+	OnTraffic func(ctx context.Context, u *authnv1.UserInfo, action, namespace string, err error)
 }
 
 // NeedLeaderElection deixa a interface disponível em todas as réplicas.
@@ -94,6 +99,9 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/preview", s.api(s.preview))
 	mux.Handle("POST /api/yaml/render", s.api(renderYAML))
 	mux.Handle("POST /api/yaml/parse", s.api(parseYAML))
+	if s.Traffic != nil {
+		s.trafficRoutes(mux)
+	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", "default-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'")
@@ -170,7 +178,7 @@ func (s *Server) me(r *http.Request, u *authnv1.UserInfo) (any, error) {
 		}
 		admin = admin && ok
 	}
-	return map[string]any{"user": u.Username, "admin": admin}, nil
+	return map[string]any{"user": u.Username, "admin": admin, "discovery": s.Traffic != nil}, nil
 }
 
 // PolicyView é uma NetworkPolicy existente, de qualquer origem.

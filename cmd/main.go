@@ -17,6 +17,7 @@ limitations under the License.
 package main
 
 import (
+	"context"
 	"crypto/tls"
 	"flag"
 	"fmt"
@@ -44,6 +45,7 @@ import (
 	netpolv1alpha1 "github.com/luizfao/netpol-operator/api/v1alpha1"
 	"github.com/luizfao/netpol-operator/internal/cluster"
 	"github.com/luizfao/netpol-operator/internal/controller"
+	"github.com/luizfao/netpol-operator/internal/discovery"
 	"github.com/luizfao/netpol-operator/internal/ui"
 	// +kubebuilder:scaffold:imports
 )
@@ -71,6 +73,8 @@ func main() {
 	var enableHTTP2 bool
 	var uiAddr string
 	var uiNoAuth bool
+	var dataDir string
+	var flowsAddr, flowsCertDir, flowsTokenFile string
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -93,6 +97,13 @@ func main() {
 		"Endereço da interface web, por exemplo 127.0.0.1:8090 atrás do oauth-proxy. 0 desliga a interface.")
 	flag.BoolVar(&uiNoAuth, "ui-insecure-no-auth", false,
 		"Desliga a autenticação da interface. Só para desenvolvimento; exige um endereço de loopback.")
+	flag.StringVar(&dataDir, "data-dir", "",
+		"Diretório para dados persistentes, em um volume. Vazio mantém os dados só em memória.")
+	flag.StringVar(&flowsAddr, "discovery-bind-address", "0",
+		"Endereço que recebe os fluxos do Network Observability (OTLP por HTTPS), por exemplo :4318. "+
+			"0 desliga a descoberta de tráfego.")
+	flag.StringVar(&flowsCertDir, "discovery-cert-dir", "", "Diretório com tls.crt e tls.key do receptor de fluxos.")
+	flag.StringVar(&flowsTokenFile, "discovery-token-file", "", "Arquivo com o token exigido de quem envia fluxos.")
 	opts := zap.Options{
 		Development: true,
 	}
@@ -227,6 +238,16 @@ func main() {
 	}
 	// +kubebuilder:scaffold:builder
 
+	var traffic *discovery.Manager
+	if flowsAddr != "0" {
+		traffic, err = addDiscovery(mgr, discover, dataDir, &discovery.Receiver{
+			Addr: flowsAddr, CertDir: flowsCertDir, TokenFile: flowsTokenFile})
+		if err != nil {
+			setupLog.Error(err, "unable to set up traffic discovery")
+			os.Exit(1)
+		}
+	}
+
 	if uiAddr != "0" {
 		auth, err := uiAuthorizer(mgr, uiAddr, uiNoAuth)
 		if err != nil {
@@ -235,7 +256,7 @@ func main() {
 		}
 		if err := mgr.Add(&ui.Server{
 			Addr: uiAddr, Client: mgr.GetClient(), Auth: auth,
-			OperatorNamespace: operatorNamespace, Discover: discover,
+			OperatorNamespace: operatorNamespace, Discover: discover, Traffic: traffic,
 		}); err != nil {
 			setupLog.Error(err, "unable to add the web interface to manager")
 			os.Exit(1)
@@ -272,6 +293,23 @@ func main() {
 		setupLog.Error(err, "problem running manager")
 		os.Exit(1)
 	}
+}
+
+func addDiscovery(mgr ctrl.Manager, discover func(context.Context) (*cluster.Facts, error), dataDir string,
+	receiver *discovery.Receiver) (*discovery.Manager, error) {
+	m := &discovery.Manager{
+		Pods: mgr.GetAPIReader(), Reader: mgr.GetClient(), Resolver: net.DefaultResolver, Discover: discover}
+	if dataDir != "" {
+		m.Dir = filepath.Join(dataDir, "discovery")
+	}
+	if err := m.Load(ctrl.LoggerInto(context.Background(), setupLog)); err != nil {
+		return nil, err
+	}
+	receiver.Ingest = m.Ingest
+	if err := mgr.Add(m); err != nil {
+		return nil, err
+	}
+	return m, mgr.Add(receiver)
 }
 
 // uiAuthorizer só aceita a interface sem autenticação em loopback, para que o flag de
