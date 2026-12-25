@@ -17,6 +17,7 @@ O projeto segue a estrutura do [Operator SDK](https://sdk.operatorframework.io/)
 ```sh
 make test                 # testes com kube-apiserver e etcd reais (envtest)
 make lint
+make vuln                 # vulnerabilidades conhecidas no Go e nas dependências
 make manifests generate   # depois de mudar api/ ou os marcadores +kubebuilder
 ```
 
@@ -31,6 +32,7 @@ A interface fica em http://127.0.0.1:8090. Sem login, ela age com as permissões
 
 ## Convenções
 
+- Siga as [regras de segurança para mudanças](seguranca.md#regras-para-mudanças).
 - Uma decisão que muda a API, as permissões ou as dependências ganha um registro em [decisoes](decisoes/README.md).
 - Mudou um campo, uma permissão ou uma opção? Atualize [configuracao.md](configuracao.md) no mesmo commit.
 - Uma regra de NetworkPolicy sem destino (`to` vazio) libera tudo. Código que gera regras deve falhar em vez de devolver uma assim.

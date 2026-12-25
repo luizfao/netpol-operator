@@ -9,6 +9,7 @@ import (
 	"errors"
 	"fmt"
 	"maps"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -53,10 +54,10 @@ type NetworkPolicyProfileReconciler struct {
 	Discover func(context.Context) (*cluster.Facts, error)
 }
 
-// +kubebuilder:rbac:groups=netpol.luizfao.github.io,resources=networkpolicyprofiles,verbs=get;list;watch;create;update;patch;delete
-// +kubebuilder:rbac:groups=netpol.luizfao.github.io,resources=networkpolicyprofiles/status,verbs=get;update;patch
+// +kubebuilder:rbac:groups=netpol.luizfao.github.io,resources=networkpolicyprofiles,verbs=get;list;watch;create;update;delete
+// +kubebuilder:rbac:groups=netpol.luizfao.github.io,resources=networkpolicyprofiles/status,verbs=patch
 // +kubebuilder:rbac:groups=netpol.luizfao.github.io,resources=networkpolicyprofiles/finalizers,verbs=update
-// +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;patch;delete
+// +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;delete
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch
 
 // Reconcile leva todos os namespaces do perfil ao estado desejado.
@@ -196,6 +197,14 @@ func isOwned(p *v1alpha1.NetworkPolicyProfile, np *networkingv1.NetworkPolicy) b
 	return np.Labels[profile.LabelManagedBy] == profile.ManagerName && np.Labels[profile.LabelProfile] == p.Name
 }
 
+// wasApplied diz se esta mesma versão do perfil já estava em dia no namespace. Nesse caso todos
+// os nomes dela já eram do operador, e uma policy que deixou de parecer dele foi adulterada:
+// sem isto, trocar os labels e o dono bastaria para o operador desistir de desfazer a mudança.
+func wasApplied(p *v1alpha1.NetworkPolicyProfile, ns string) bool {
+	return p.Status.ObservedGeneration == p.Generation && slices.ContainsFunc(p.Status.Namespaces,
+		func(s v1alpha1.NamespaceStatus) bool { return s.Name == ns && s.State == v1alpha1.StateApplied })
+}
+
 // syncNamespace aplica o perfil em um namespace. Todas as mudanças são antes validadas
 // em dry-run no servidor: aplicar o bloqueio geral e falhar na liberação de DNS, por
 // exemplo, deixaria as aplicações sem rede.
@@ -226,16 +235,21 @@ func (r *NetworkPolicyProfileReconciler) syncNamespace(ctx context.Context, p *v
 		if !ok {
 			var other networkingv1.NetworkPolicy
 			err := r.Get(ctx, client.ObjectKeyFromObject(want), &other)
-			if err == nil {
+			if apierrors.IsNotFound(err) {
+				create = append(create, want)
+				continue
+			}
+			if err != nil {
+				return fail(err)
+			}
+			if !wasApplied(p, ns) {
 				st.State = v1alpha1.StateConflict
 				st.Message = fmt.Sprintf("já existe a NetworkPolicy %q, que não foi criada pelo operador; nada foi alterado", want.Name)
 				return st, nil
 			}
-			if !apierrors.IsNotFound(err) {
-				return fail(err)
-			}
-			create = append(create, want)
-			continue
+			logf.FromContext(ctx).Info("policy do perfil perdeu a identificação do operador e será restaurada",
+				"namespace", ns, "policy", want.Name)
+			have = &other
 		}
 		merged := have.DeepCopy()
 		if merged.Labels == nil {

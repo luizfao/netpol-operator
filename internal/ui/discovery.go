@@ -49,7 +49,7 @@ type Service struct {
 }
 
 func (s *Server) inventory(ctx context.Context) (*Cluster, error) {
-	facts, err := s.Discover(ctx)
+	facts, err := s.discover(ctx)
 	if err != nil {
 		return nil, err
 	}

@@ -190,6 +190,28 @@ var _ = Describe("NetworkPolicyProfile", func() {
 		Eventually(func() bool { return get() == nil && np.UID != uid }, wait, tick).Should(BeTrue())
 	})
 
+	It("restaura uma policy adulterada para parecer de outro dono", func() {
+		Expect(k8sClient.Create(ctx, newProfile(denyAll))).To(Succeed())
+		ns := id + "-a"
+		newNamespace(ns, true)
+		Eventually(state(ns), wait, tick).Should(Equal(v1alpha1.StateApplied))
+		var np networkingv1.NetworkPolicy
+		get := func() {
+			Expect(k8sClient.Get(ctx, types.NamespacedName{Namespace: ns, Name: id + ".default-deny"}, &np)).To(Succeed())
+		}
+		get()
+		yes := true
+		np.Labels = nil
+		np.OwnerReferences = []metav1.OwnerReference{{APIVersion: "apps/v1", Kind: "Deployment", Name: "x", UID: "x", Controller: &yes}}
+		np.Spec.Ingress = []networkingv1.NetworkPolicyIngressRule{{}}
+		Expect(k8sClient.Update(ctx, &np)).To(Succeed())
+		Eventually(func() bool {
+			get()
+			return len(np.Spec.Ingress) == 0 && np.OwnerReferences[0].Kind == "NetworkPolicyProfile" && np.Labels["netpol.luizfao.github.io/profile"] == id
+		}, wait, tick).Should(BeTrue())
+		Expect(state(ns)()).To(Equal(v1alpha1.StateApplied))
+	})
+
 	It("não toca em namespace de sistema sem liberação explícita", func() {
 		ns := "openshift-" + id
 		newNamespace(ns, true)

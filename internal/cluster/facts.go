@@ -30,9 +30,9 @@ import (
 // +kubebuilder:rbac:groups="",resources=nodes,verbs=get;list;watch
 // +kubebuilder:rbac:groups="",resources=configmaps,resourceNames=cluster-config-v1,verbs=get
 // +kubebuilder:rbac:groups=discovery.k8s.io,resources=endpointslices,verbs=get;list;watch
-// +kubebuilder:rbac:groups=networking.k8s.io,resources=servicecidrs,verbs=get;list;watch
-// +kubebuilder:rbac:groups=config.openshift.io,resources=networks;infrastructures;ingresses,verbs=get;list;watch
-// +kubebuilder:rbac:groups=operator.openshift.io,resources=ingresscontrollers,verbs=get;list;watch
+// +kubebuilder:rbac:groups=networking.k8s.io,resources=servicecidrs,verbs=list
+// +kubebuilder:rbac:groups=config.openshift.io,resources=networks;infrastructures;ingresses,resourceNames=cluster,verbs=get
+// +kubebuilder:rbac:groups=operator.openshift.io,resources=ingresscontrollers,resourceNames=default,verbs=get
 
 // LabelIngressGroup marca os namespaces do router no OpenShift.
 const LabelIngressGroup = "policy-group.network.openshift.io/ingress"
@@ -345,6 +345,10 @@ func (f *Facts) EgressRule(e v1alpha1.ClusterEgress) (networkingv1.NetworkPolicy
 	return rule, fmt.Errorf("tipo de clusterEgress desconhecido: %q", e.Type)
 }
 
+// linkLocal nunca é uma rede externa. Em nuvem, 169.254.169.254 entrega as credenciais do nó
+// a qualquer pod que o alcance.
+const linkLocal = "169.254.0.0/16"
+
 // internal lista o que é do próprio cluster: redes, nós, VIPs e endpoints da API.
 func (f *Facts) internal(match v1alpha1.NodeMatch) ([]netip.Prefix, error) {
 	pods := v4(f.PodNetworks)
@@ -359,7 +363,7 @@ func (f *Facts) internal(match v1alpha1.NodeMatch) ([]netip.Prefix, error) {
 	for _, n := range f.Nodes {
 		lists = append(lists, n.IPs)
 	}
-	lists = append(lists, f.APIVIPs, f.IngressVIPs, f.APIEndpoints, f.APIResolved)
+	lists = append(lists, f.APIVIPs, f.IngressVIPs, f.APIEndpoints, f.APIResolved, []string{linkLocal})
 	out := []netip.Prefix{}
 	for _, p := range pods {
 		out = add(out, p)

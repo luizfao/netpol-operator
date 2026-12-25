@@ -269,6 +269,26 @@ func testDelegation(t *testing.T, c client.Client, as func(string, ...string) cl
 	changed.Labels = map[string]string{"a": "b"}
 	must(t, bia.Update(ctx, changed))
 	must(t, bia.Delete(ctx, changed))
+
+	// O acesso por namespace não alcança as policies do operador, nem para se passar por ele.
+	managed := map[string]string{"app.kubernetes.io/managed-by": "netpol-operator"}
+	fake, own := np("forjada"), np("do-perfil")
+	fake.Labels, own.Labels = managed, managed
+	refused := func(what string, err error) {
+		t.Helper()
+		if !apierrors.IsForbidden(err) || !strings.Contains(err.Error(), "pertence a um perfil") {
+			t.Errorf("%s: %v", what, err)
+		}
+	}
+	refused("criar com o label do operador", bia.Create(ctx, fake))
+	fake = np("forjada")
+	fake.OwnerReferences = []metav1.OwnerReference{{APIVersion: v1alpha1.GroupVersion.String(), Kind: "NetworkPolicyProfile", Name: "x", UID: "x"}}
+	refused("criar com dono do operador", bia.Create(ctx, fake))
+	must(t, c.Create(ctx, own))
+	own.Labels = nil
+	refused("retirar o label do operador", bia.Update(ctx, own))
+	refused("apagar policy do operador", bia.Delete(ctx, np("do-perfil")))
+	must(t, c.Delete(ctx, np("do-perfil")))
 	other := np("delegada")
 	other.Namespace = "financeiro"
 	if err := bia.Create(ctx, other); !apierrors.IsForbidden(err) || !strings.Contains(err.Error(), "NetworkPolicyProfile") {

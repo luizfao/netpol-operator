@@ -36,14 +36,14 @@ rules:
   - create
 - apiGroups:
   - config.openshift.io
+  resourceNames:
+  - cluster
   resources:
   - infrastructures
   - ingresses
   - networks
   verbs:
   - get
-  - list
-  - watch
 - apiGroups:
   - discovery.k8s.io
   resources:
@@ -61,7 +61,6 @@ rules:
   - delete
   - get
   - list
-  - patch
   - update
   - watch
 - apiGroups:
@@ -75,9 +74,7 @@ rules:
   resources:
   - networkpolicyprofiles/status
   verbs:
-  - get
   - patch
-  - update
 - apiGroups:
   - networking.k8s.io
   resources:
@@ -87,7 +84,6 @@ rules:
   - delete
   - get
   - list
-  - patch
   - update
   - watch
 - apiGroups:
@@ -95,14 +91,12 @@ rules:
   resources:
   - servicecidrs
   verbs:
-  - get
   - list
-  - watch
 - apiGroups:
   - operator.openshift.io
+  resourceNames:
+  - default
   resources:
   - ingresscontrollers
   verbs:
   - get
-  - list
-  - watch

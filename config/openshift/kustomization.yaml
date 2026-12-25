@@ -4,6 +4,7 @@ resources:
 - ../default
 - ../ui
 - ../admission
+- networkpolicy.yaml
 
 patches:
 - path: serviceaccount_patch.yaml
