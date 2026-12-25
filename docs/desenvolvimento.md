@@ -4,10 +4,11 @@ O projeto segue a estrutura do [Operator SDK](https://sdk.operatorframework.io/)
 
 | Diretório | Conteúdo |
 |---|---|
-| `api/v1alpha1` | Tipos do `NetworkPolicyProfile` |
+| `api/v1alpha1` | Tipos do `NetworkPolicyProfile` e do `NetworkPolicyTest` |
 | `internal/profile` | Regras do perfil: seleção de namespaces e geração das policies |
 | `internal/cluster` | Descoberta de IPs e cálculo de `clusterEgress` |
 | `internal/controller` | Reconciliação |
+| `internal/nettest` | Cálculo do esperado e conexões dos [testes de policies](uso.md#testar-as-policies) |
 | `internal/ui` | API e páginas da interface, sem etapa de build ([como criar telas](interface.md)) |
 | `internal/discovery` | Recebimento, coleta e exportação da [descoberta de tráfego](descoberta.md) |
 | `internal/audit` | Registro, webhook e comparação da [auditoria](auditoria.md) |
@@ -17,6 +18,7 @@ O projeto segue a estrutura do [Operator SDK](https://sdk.operatorframework.io/)
 | `config/openshift-discovery-storage` | A mesma, com volume |
 | `config/audit` | Webhook, papel e NetworkPolicy da auditoria |
 | `config/admission` | Trava de NetworkPolicies |
+| `config/tests` | Permissões dos testes de policies e trava dos pods deles |
 
 ## Comandos
 
@@ -35,6 +37,15 @@ go run ./cmd --ui-bind-address=127.0.0.1:8090 --ui-insecure-no-auth
 ```
 
 A interface fica em http://127.0.0.1:8090. Sem login, ela age com as permissões do seu usuário no cluster. Fora do cluster, os nomes da API e das rotas são resolvidos pelo DNS da sua máquina, e o resultado pode diferir do operador instalado.
+
+## Versões
+
+A `main` só recebe versões prontas. Para mudar algo:
+
+1. Crie um branch a partir da `main`.
+2. Suba a versão no `Makefile`, no `README.md` e no `docs/quickstart.md`: o último número para correções, o do meio para funções novas.
+3. Descreva a mudança no [CHANGELOG.md](../CHANGELOG.md).
+4. Com os testes do GitHub verdes, junte na `main` e crie a tag `vX.Y.Z` e a release.
 
 ## Convenções
 

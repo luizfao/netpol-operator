@@ -5,6 +5,7 @@
 - [Liberar destinos de saída](#liberar-destinos-de-saída)
 - [Namespaces de sistema](#namespaces-de-sistema)
 - [Adotar namespaces que já têm policies](#adotar-namespaces-que-já-têm-policies)
+- [Testar as policies](#testar-as-policies)
 - [Resolver problemas](#resolver-problemas)
 
 ## Criar um perfil
