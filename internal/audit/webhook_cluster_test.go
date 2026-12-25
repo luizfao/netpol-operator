@@ -84,6 +84,8 @@ func TestWebhookInCluster(t *testing.T) {
 	}
 	must(t, bia.Create(ctx, bind("concessao", "netpol-operator-admin")))
 	must(t, bia.Create(ctx, bind("outra", "view")))
+	must(t, bia.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "loja", Name: "role-do-time"},
+		RoleRef: rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "netpol-operator-falsa"}}))
 	must(t, bia.Delete(ctx, bind("concessao", "netpol-operator-admin")))
 	must(t, bia.DeleteAllOf(ctx, &networkingv1.NetworkPolicy{}, client.InNamespace("loja")))
 
