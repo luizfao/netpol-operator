@@ -12,7 +12,8 @@ spec:
         args:
         - --provider=openshift
         - --openshift-service-account=netpol-operator-controller-manager
-        - --https-address=:8443
+        # O manager divide a rede do pod e já usa 8443 (métricas).
+        - --https-address=:8444
         - --http-address=
         - --upstream=http://127.0.0.1:8090
         - --tls-cert=/etc/tls/private/tls.crt
@@ -23,7 +24,7 @@ spec:
         - --skip-provider-button=true
         ports:
         - name: ui
-          containerPort: 8443
+          containerPort: 8444
         securityContext:
           allowPrivilegeEscalation: false
           capabilities:
