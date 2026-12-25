@@ -7,7 +7,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -379,7 +378,7 @@ func TestStatic(t *testing.T) {
 		}
 		if strings.HasSuffix(m[1], ".css") {
 			for _, f := range regexp.MustCompile(`url\("([^"]+)"\)`).FindAllStringSubmatch(body, -1) {
-				get(path.Join(path.Dir(m[1]), f[1]))
+				get(m[1][:strings.LastIndex(m[1], "/")+1] + f[1])
 			}
 		}
 	}
