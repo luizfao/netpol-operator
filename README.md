@@ -43,6 +43,10 @@ O que ele faz além de copiar policies:
 
 ## Situação
 
-Versão 0.2.1, API `v1alpha1`: os campos ainda podem mudar. O que mudou em cada versão está em [Versões](CHANGELOG.md).
+Versão 0.2.2, API `v1alpha1`: os campos ainda podem mudar. O que mudou em cada versão está em [Versões](CHANGELOG.md).
 
 O operador foi testado em um cluster Kubernetes comum, com policies bloqueando tráfego de verdade, mas **ainda não em um cluster OpenShift**. Faltam validar lá o login na interface, a descoberta de IPs, o webhook da auditoria e a descoberta de tráfego. Comece com perfis em `DryRun`.
+
+## Licença
+
+[Apache 2.0](LICENSE). O PatternFly e as fontes usados na interface têm [licenças próprias](internal/ui/static/vendor/LICENSES.txt).
