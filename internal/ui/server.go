@@ -58,6 +58,7 @@ type Server struct {
 	Audit *audit.Store
 
 	denied deniedLog
+	drifts driftCache
 }
 
 // NeedLeaderElection deixa a interface disponível em todas as réplicas.

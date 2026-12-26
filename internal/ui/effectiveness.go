@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"net/http"
 	"slices"
+	"sync"
 	"time"
 
 	authnv1 "k8s.io/api/authentication/v1"
@@ -93,25 +94,73 @@ type Drift struct {
 	Seconds *float64 `json:"seconds,omitempty"`
 }
 
-// drift lê a auditoria. As mudanças de um namespace só contam para quem o gerencia.
+// driftMaxAge limita a releitura da auditoria: a tela se atualiza a cada poucos segundos, e um mês
+// de registros pode ser grande.
+const driftMaxAge = time.Minute
+
+type namespaceDrift struct {
+	restored, denied int
+	delays           []float64
+}
+
+type driftCache struct {
+	mu sync.Mutex
+	at time.Time
+	by map[string]*namespaceDrift
+}
+
+// drift soma as mudanças dos namespaces que o usuário gerencia.
 func (s *Server) drift(allowed map[string]bool, all bool) (*Drift, error) {
 	if s.Audit == nil {
 		return nil, nil
 	}
+	by, err := s.driftByNamespace()
+	if err != nil {
+		return nil, err
+	}
 	out := &Drift{Days: driftDays}
-	changed := map[audit.Object]time.Time{}
 	var delays []float64
-	err := s.Audit.Each(audit.Filter{Since: time.Now().AddDate(0, 0, -driftDays)}, func(e *audit.Event, _ []byte) error {
-		if e.Object.Kind != audit.KindPolicy || !all && !allowed[e.Object.Namespace] {
+	for ns, d := range by {
+		if all || allowed[ns] {
+			out.Restored += d.restored
+			out.Denied += d.denied
+			delays = append(delays, d.delays...)
+		}
+	}
+	if len(delays) > 0 {
+		slices.Sort(delays)
+		out.Seconds = &delays[len(delays)/2]
+	}
+	return out, nil
+}
+
+// driftByNamespace lê a auditoria no máximo uma vez por driftMaxAge, para todos os usuários. O
+// resultado não é alterado depois de guardado.
+func (s *Server) driftByNamespace() (map[string]*namespaceDrift, error) {
+	s.drifts.mu.Lock()
+	defer s.drifts.mu.Unlock()
+	if s.drifts.by != nil && time.Since(s.drifts.at) < driftMaxAge {
+		return s.drifts.by, nil
+	}
+	by := map[string]*namespaceDrift{}
+	changed := map[audit.Object]time.Time{}
+	at := time.Now()
+	err := s.Audit.Each(audit.Filter{Since: at.AddDate(0, 0, -driftDays)}, func(e *audit.Event, _ []byte) error {
+		if e.Object.Kind != audit.KindPolicy {
 			return nil
+		}
+		d := by[e.Object.Namespace]
+		if d == nil {
+			d = &namespaceDrift{}
+			by[e.Object.Namespace] = d
 		}
 		switch {
 		case e.Result == audit.ResultDenied:
-			out.Denied++
+			d.denied++
 		case e.Restored:
-			out.Restored++
+			d.restored++
 			if at, ok := changed[e.Object]; ok {
-				delays = append(delays, e.Time.Sub(at).Seconds())
+				d.delays = append(d.delays, e.Time.Sub(at).Seconds())
 			}
 			delete(changed, e.Object)
 		case e.Source == audit.SourceAPI:
@@ -121,11 +170,11 @@ func (s *Server) drift(allowed map[string]bool, all bool) (*Drift, error) {
 		}
 		return nil
 	})
-	if len(delays) > 0 {
-		slices.Sort(delays)
-		out.Seconds = &delays[len(delays)/2]
+	if err != nil {
+		return nil, err
 	}
-	return out, err
+	s.drifts.at, s.drifts.by = at, by
+	return by, nil
 }
 
 // getEffectiveness mede só os namespaces que o usuário gerencia: a cobertura e os bloqueios

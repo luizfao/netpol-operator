@@ -148,11 +148,25 @@ func TestEffectiveness(t *testing.T) {
 		t.Errorf("o painel do administrador deveria ter tudo: %s", body)
 	}
 
+	checkDriftCache(t, s, policy)
 	if code, body := call(t, srv, "user-token", "PUT", "effectiveness/loja/monitoring", `{"enabled":false,"allowed":false}`); code != 200 || annotation("loja") != "" {
 		t.Errorf("desligar: %d %s", code, body)
 	}
 	checkMonitoringAudit(t, s.Audit)
 	checkNamespaceGuard(t, root, operator)
+}
+
+func checkDriftCache(t *testing.T, s *Server, policy audit.Object) {
+	t.Helper()
+	// A tela se repete a cada 5 segundos; a auditoria só é relida depois de driftMaxAge.
+	s.Audit.Record(context.Background(), audit.Event{Source: audit.SourceOperator, Action: "create", Result: audit.ResultSuccess, Object: policy, Restored: true})
+	if d, err := s.drift(nil, true); err != nil || d.Restored != 1 {
+		t.Errorf("a auditoria foi relida antes do prazo: %+v %v", d, err)
+	}
+	s.drifts.at = time.Now().Add(-driftMaxAge)
+	if d, err := s.drift(nil, true); err != nil || d.Restored != 2 {
+		t.Errorf("a auditoria não foi relida depois do prazo: %+v %v", d, err)
+	}
 }
 
 func checkMonitoringAudit(t *testing.T, store *audit.Store) {

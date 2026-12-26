@@ -101,8 +101,9 @@ type flow struct {
 type tally struct{ blocked, allowed int }
 
 type namespaceLog struct {
-	flows map[flowKey]*flow
-	hours map[int64]*tally
+	created time.Time
+	flows   map[flowKey]*flow
+	hours   map[int64]*tally
 	// skipped conta os registros sem detalhe, porque o limite de conexões foi atingido.
 	skipped int
 }
@@ -134,7 +135,9 @@ type Monitor struct {
 
 	mu         sync.Mutex
 	namespaces map[string]*namespaceLog
-	known      []string
+	// known guarda a criação de cada namespace. Um nome recriado é outro namespace, talvez de
+	// outro time, e não pode mostrar os registros do anterior.
+	known      map[string]time.Time
 	source     Source
 	total      int
 	unresolved bool
@@ -229,14 +232,14 @@ func (m *Monitor) targets(ctx context.Context) (nodes []string, active bool, err
 	if err := m.Client.List(ctx, &list); err != nil {
 		return nil, false, err
 	}
-	names := make([]string, 0, len(list.Items))
+	known := make(map[string]time.Time, len(list.Items))
 	for i := range list.Items {
-		names = append(names, list.Items[i].Name)
+		known[list.Items[i].Name] = list.Items[i].CreationTimestamp.Time
 		l := LoggingOf(list.Items[i].Annotations)
 		active = active || l.Enabled || l.Allowed
 	}
 	m.mu.Lock()
-	m.known = names
+	m.known = known
 	m.mu.Unlock()
 	if !active {
 		return nil, false, nil
@@ -338,15 +341,19 @@ func (m *Monitor) add(r *Record) {
 		return
 	}
 	ns, ok := m.namespace(r)
-	if !ok {
+	if !ok || r.Time.Before(m.known[ns]) {
 		return
 	}
 	if m.namespaces == nil {
 		m.namespaces = map[string]*namespaceLog{}
 	}
 	nl := m.namespaces[ns]
+	if nl != nil && !nl.created.Equal(m.known[ns]) {
+		m.drop(ns)
+		nl = nil
+	}
 	if nl == nil {
-		nl = &namespaceLog{flows: map[flowKey]*flow{}, hours: map[int64]*tally{}}
+		nl = &namespaceLog{created: m.known[ns], flows: map[flowKey]*flow{}, hours: map[int64]*tally{}}
 		m.namespaces[ns] = nl
 	}
 	hour := r.Time.Truncate(time.Hour).Unix()
@@ -388,10 +395,11 @@ func (m *Monitor) add(r *Record) {
 // namespace começa assim, para um registro nunca aparecer a quem cuida de outro.
 func (m *Monitor) namespace(r *Record) (string, bool) {
 	if !r.Cropped {
-		return r.Namespace, slices.Contains(m.known, r.Namespace)
+		_, ok := m.known[r.Namespace]
+		return r.Namespace, ok
 	}
 	found := ""
-	for _, n := range m.known {
+	for n := range m.known {
 		if strings.HasPrefix(n, r.Namespace) {
 			if found != "" {
 				return "", false
@@ -402,13 +410,17 @@ func (m *Monitor) namespace(r *Record) (string, bool) {
 	return found, found != ""
 }
 
+func (m *Monitor) drop(ns string) {
+	m.total -= len(m.namespaces[ns].flows)
+	delete(m.namespaces, ns)
+}
+
 // prune descarta o que saiu da janela e os namespaces excluídos: outro time pode recriar o nome.
 func (m *Monitor) prune() {
 	limit := m.clock().Add(-Window).Truncate(time.Hour).Unix()
 	for ns, nl := range m.namespaces {
-		if !slices.Contains(m.known, ns) {
-			m.total -= len(nl.flows)
-			delete(m.namespaces, ns)
+		if created, ok := m.known[ns]; !ok || !created.Equal(nl.created) {
+			m.drop(ns)
 			continue
 		}
 		for h := range nl.hours {

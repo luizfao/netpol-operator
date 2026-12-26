@@ -224,7 +224,7 @@ func TestMonitor(t *testing.T) {
 
 func TestMonitorLimitsFlows(t *testing.T) {
 	m := newMonitor(nil)
-	m.known = []string{"loja"}
+	m.known = map[string]time.Time{"loja": {}}
 	for i := range maxFlowsByNS + 10 {
 		m.add(&Record{Time: time.Now(), Namespace: "loja", Direction: Ingress, Protocol: "TCP", Dst: netip.MustParseAddr("10.0.0.1"),
 			Src: netip.AddrFrom4([4]byte{198, 51, byte(i >> 8), byte(i)}), Port: 80})

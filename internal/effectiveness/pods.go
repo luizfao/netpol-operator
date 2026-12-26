@@ -41,7 +41,12 @@ type inventory struct {
 	pods []pod
 }
 
-const podPage = 500
+const (
+	// podPage é pequeno porque cada pod vem inteiro da API e pode passar de 1 MB.
+	podPage = 100
+	// maxLabels limita, em bytes, os labels guardados. Acima disso, o pod conta como sem labels.
+	maxLabels = 4 << 10
+)
 
 // list devolve os pods em execução que têm rede própria: os de host network não obedecem a
 // NetworkPolicies.
@@ -65,6 +70,9 @@ func (i *inventory) list(ctx context.Context, maxAge time.Duration) ([]pod, time
 				continue
 			}
 			entry := pod{namespace: p.Namespace, labels: p.Labels, owner: ownerOf(p), created: p.CreationTimestamp.Time}
+			if labelBytes(p.Labels) > maxLabels {
+				entry.labels = nil
+			}
 			for _, ip := range p.Status.PodIPs {
 				if a, err := netip.ParseAddr(ip.IP); err == nil {
 					entry.ips = append(entry.ips, a)
@@ -78,6 +86,14 @@ func (i *inventory) list(ctx context.Context, maxAge time.Duration) ([]pod, time
 	}
 	i.at, i.pods = at, out
 	return out, at, nil
+}
+
+func labelBytes(labels map[string]string) int {
+	n := 0
+	for k, v := range labels {
+		n += len(k) + len(v)
+	}
+	return n
 }
 
 // ownerOf junta as réplicas em um nome só.
