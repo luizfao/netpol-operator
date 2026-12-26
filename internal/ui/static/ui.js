@@ -296,6 +296,10 @@ export function check(text, props = {}) {
   const id = newId();
   return h('div', { class: `pf-v6-c-check ${text ? '' : 'pf-m-standalone'}` }, h('input', { class: 'pf-v6-c-check__input', type: 'checkbox', id, ...props }), text && h('label', { class: 'pf-v6-c-check__label', htmlFor: id }, text));
 }
+// switcher liga e desliga algo na hora, sem botão de salvar. hideText deixa o texto só para leitores de tela.
+export const switcher = (text, { hideText, ...props } = {}) => h('label', { class: 'pf-v6-c-switch' },
+  h('input', { class: 'pf-v6-c-switch__input', type: 'checkbox', role: 'switch', 'aria-label': text, ...props }),
+  h('span', { class: 'pf-v6-c-switch__toggle' }), !hideText && h('span', { class: 'pf-v6-c-switch__label', 'aria-hidden': 'true' }, text));
 // form empilha campos. Use dentro de card ou dialog; não envia nada sozinho.
 export const form = (...children) => h('div', { class: 'pf-v6-c-form' }, children);
 export const columns = (...children) => h('div', { class: 'app-columns' }, children);

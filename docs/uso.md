@@ -131,6 +131,10 @@ Com `podLabels`, os pods de teste não recebem tráfego da aplicação: eles nun
 
 A entrada vinda do router e do monitoramento não é testada. Confira a Route da aplicação à parte.
 
+## Acompanhar os bloqueios
+
+Em **Efetividade**, ligue a chave do namespace para ver o que as policies bloqueiam, com origem, destino e porta. A tela também mostra quanto do cluster está protegido e o que mudou desde a instalação. Veja [Efetividade das policies](efetividade.md).
+
 ## Resolver problemas
 
 Comece pelo status, que tem uma linha por namespace:

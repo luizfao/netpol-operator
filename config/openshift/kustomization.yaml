@@ -1,6 +1,8 @@
 # Instalação completa no OpenShift: operador, interface com login e trava de NetworkPolicies.
 # Para instalar sem a trava, retire ../admission.
 # Para instalar sem os testes, retire ../tests e --enable-policy-tests de args_patch.yaml.
+# Sem OVN-Kubernetes, ou para instalar sem o painel de efetividade, retire ../effectiveness e
+# --enable-effectiveness de args_patch.yaml.
 resources:
 - ../default
 - ../ui
@@ -8,6 +10,7 @@ resources:
 - networkpolicy.yaml
 - ../audit
 - ../tests
+- ../effectiveness
 
 patches:
 - path: serviceaccount_patch.yaml

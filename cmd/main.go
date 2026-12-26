@@ -54,6 +54,7 @@ import (
 	"github.com/luizfao/netpol-operator/internal/cluster"
 	"github.com/luizfao/netpol-operator/internal/controller"
 	"github.com/luizfao/netpol-operator/internal/discovery"
+	"github.com/luizfao/netpol-operator/internal/effectiveness"
 	"github.com/luizfao/netpol-operator/internal/nettest"
 	"github.com/luizfao/netpol-operator/internal/ui"
 	// +kubebuilder:scaffold:imports
@@ -93,6 +94,7 @@ func main() {
 	var flowsAddr, flowsCertDir, flowsTokenFile string
 	var auditRetention int
 	var policyTests bool
+	var effect bool
 	var tlsOpts []func(*tls.Config)
 	flag.StringVar(&metricsAddr, "metrics-bind-address", "0", "The address the metrics endpoint binds to. "+
 		"Use :8443 for HTTPS or :8080 for HTTP, or leave as 0 to disable the metrics service.")
@@ -128,6 +130,8 @@ func main() {
 	flag.StringVar(&flowsTokenFile, "discovery-token-file", "", "Arquivo com o token exigido de quem envia fluxos.")
 	flag.BoolVar(&policyTests, "enable-policy-tests", false,
 		"Liga os testes de NetworkPolicy (NetworkPolicyTest). Exige as permissões de config/tests.")
+	flag.BoolVar(&effect, "enable-effectiveness", false,
+		"Liga o painel de efetividade e o monitoramento de bloqueios. Exige as permissões de config/effectiveness.")
 	opts := zap.Options{} // JSON, para coletores de log; --zap-devel volta ao formato de leitura
 	opts.BindFlags(flag.CommandLine)
 	flag.Parse()
@@ -283,6 +287,14 @@ func main() {
 		}
 	}
 
+	var monitor *effectiveness.Monitor
+	if effect {
+		if monitor, err = addEffectiveness(mgr, operatorNamespace, dataDir); err != nil {
+			setupLog.Error(err, "unable to set up the effectiveness panel")
+			os.Exit(1)
+		}
+	}
+
 	if uiAddr != "0" {
 		auth, err := uiAuthorizer(mgr, uiAddr, uiNoAuth)
 		if err != nil {
@@ -292,7 +304,7 @@ func main() {
 		if err := mgr.Add(&ui.Server{
 			Addr: uiAddr, Client: mgr.GetClient(), Auth: auth,
 			OperatorNamespace: operatorNamespace, Discover: discover, Audit: auditStore,
-			PolicyTests: policyTests, Traffic: traffic,
+			PolicyTests: policyTests, Traffic: traffic, Effect: monitor,
 		}); err != nil {
 			setupLog.Error(err, "unable to add the web interface to manager")
 			os.Exit(1)
@@ -350,6 +362,22 @@ func addDiscovery(mgr ctrl.Manager, discover func(context.Context) (*cluster.Fac
 		return nil, err
 	}
 	return m, mgr.Add(receiver)
+}
+
+func addEffectiveness(mgr ctrl.Manager, ns, dataDir string) (*effectiveness.Monitor, error) {
+	cs, err := kubernetes.NewForConfig(mgr.GetConfig())
+	if err != nil {
+		return nil, err
+	}
+	m := &effectiveness.Monitor{Client: mgr.GetClient(), Pods: mgr.GetAPIReader(),
+		Logs: effectiveness.OVNLogs{Client: cs}, OperatorNamespace: ns}
+	if dataDir != "" {
+		m.Dir = filepath.Join(dataDir, "effectiveness")
+	}
+	if err := m.Load(ctrl.LoggerInto(context.Background(), setupLog)); err != nil {
+		return nil, err
+	}
+	return m, mgr.Add(m)
 }
 
 // auditInterval é o tempo entre comparações do cluster com a auditoria.

@@ -19,3 +19,4 @@ Cada arquivo registra uma decisão, o motivo e o que se perde com ela. Para muda
 | [0013](0013-descoberta-de-trafego.md) | Descoberta de tráfego pelo Network Observability | Aceita |
 | [0014](0014-policies-do-operador.md) | As policies do operador só mudam pelo perfil | Aceita |
 | [0015](0015-licenca-apache.md) | Licença Apache 2.0 | Aceita |
+| [0016](0016-efetividade.md) | Medir a efetividade pelo log do OVN e pelo estado do cluster | Aceita |

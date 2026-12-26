@@ -1,0 +1,6 @@
+# Painel de efetividade e monitoramento de bloqueios. Ver docs/efetividade.md.
+# Opcional: exige também --enable-effectiveness no operador.
+resources:
+- role.yaml
+- ovn_logs_role.yaml
+- namespace_guard.yaml

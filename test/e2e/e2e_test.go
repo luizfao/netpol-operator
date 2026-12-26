@@ -19,6 +19,8 @@ package e2e
 import (
 	"encoding/json"
 	"fmt"
+	"io"
+	"net/http"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -77,6 +79,52 @@ metadata:
   namespace: isolado
 `
 
+// ovnLogs imita o pod do OVN-Kubernetes, que o kind não tem: um container ovn-acl-logging que
+// escreve na saída um bloqueio por segundo, no formato documentado pela Red Hat. As contas servem
+// para chamar a API da interface, com e sem permissão.
+const ovnLogs = `
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: openshift-ovn-kubernetes
+---
+apiVersion: v1
+kind: Pod
+metadata:
+  name: ovnkube-node-teste
+  namespace: openshift-ovn-kubernetes
+  labels: {app: ovnkube-node}
+spec:
+  terminationGracePeriodSeconds: 0
+  containers:
+  - name: ovn-acl-logging
+    image: curlimages/curl:latest
+    command: [/bin/sh, -c]
+    args:
+    - |
+      while true; do
+        echo "$(date -u +%Y-%m-%dT%H:%M:%S.000Z)|00004|acl_log(ovn_pinctrl0)|INFO|name=\"NP:isolado:Ingress\"," \
+          "verdict=drop, severity=alert, direction=to-lport: tcp,nw_src=203.0.113.9,nw_dst=203.0.113.10,nw_tos=0," \
+          "nw_ttl=62,tp_src=58496,tp_dst=8080,tcp_flags=syn"
+        sleep 1
+      done
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: painel-admin, namespace: openshift-ovn-kubernetes}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: {name: painel-comum, namespace: openshift-ovn-kubernetes}
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata: {name: painel-admin}
+roleRef: {apiGroup: rbac.authorization.k8s.io, kind: ClusterRole, name: cluster-admin}
+subjects:
+- {kind: ServiceAccount, name: painel-admin, namespace: openshift-ovn-kubernetes}
+`
+
 var _ = Describe("Manager", Ordered, func() {
 	var controllerPodName string
 
@@ -117,6 +165,13 @@ var _ = Describe("Manager", Ordered, func() {
 		cmd = exec.Command("kubectl", "delete", "ns", "isolado", "--ignore-not-found")
 		_, _ = utils.Run(cmd)
 		cmd = exec.Command("kubectl", "delete", "-k", "config/tests", "--ignore-not-found")
+		_, _ = utils.Run(cmd)
+
+		By("removing the effectiveness panel")
+		cmd = exec.Command("kubectl", "delete", "-k", "config/effectiveness", "--ignore-not-found")
+		_, _ = utils.Run(cmd)
+		cmd = exec.Command("kubectl", "delete", "ns/openshift-ovn-kubernetes", "clusterrolebinding/painel-admin",
+			"--ignore-not-found")
 		_, _ = utils.Run(cmd)
 
 		By("undeploying the controller-manager")
@@ -353,8 +408,104 @@ var _ = Describe("Manager", Ordered, func() {
 				g.Expect(string(out)).To(BeEmpty())
 			}).Should(Succeed())
 		})
+
+		// Depende do namespace isolado, criado no teste anterior.
+		It("should show what the policies blocked when a namespace is monitored", func() {
+			By("enabling the panel, with a pod that logs like OVN-Kubernetes")
+			cmd := exec.Command("kubectl", "apply", "-f", "-")
+			cmd.Stdin = strings.NewReader(ovnLogs)
+			_, err := utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
+			for _, args := range [][]string{
+				{"wait", "pod/ovnkube-node-teste", "-n", "openshift-ovn-kubernetes", "--for=condition=Ready", "--timeout=2m"},
+				{"apply", "-k", "config/effectiveness"},
+				{"patch", "deployment", serviceAccountName, "-n", namespace, "--type=json", "-p",
+					`[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--ui-bind-address=127.0.0.1:8090"},` +
+						`{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--enable-effectiveness"}]`},
+				{"rollout", "status", "deployment", serviceAccountName, "-n", namespace, "--timeout=3m"},
+			} {
+				_, err := utils.Run(exec.Command("kubectl", args...))
+				Expect(err).NotTo(HaveOccurred())
+			}
+
+			forward := exec.Command("kubectl", "port-forward", "-n", namespace, "deployment/"+serviceAccountName, "18090:8090")
+			Expect(forward.Start()).To(Succeed())
+			DeferCleanup(func() { _ = forward.Process.Kill(); _ = forward.Wait() })
+
+			token := func(account string) string {
+				out, err := exec.Command("kubectl", "create", "token", account, "-n", "openshift-ovn-kubernetes").Output()
+				Expect(err).NotTo(HaveOccurred())
+				return strings.TrimSpace(string(out))
+			}
+			admin, common := token("painel-admin"), token("painel-comum")
+
+			By("refusing a user who does not manage the namespace")
+			Eventually(func(g Gomega) {
+				status, _, err := callUI(http.MethodPut, "effectiveness/isolado/monitoring", common, `{"enabled":true}`)
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(status).To(Equal(http.StatusForbidden))
+			}, time.Minute).Should(Succeed())
+
+			By("turning the monitoring on")
+			status, body, err := callUI(http.MethodPut, "effectiveness/isolado/monitoring", admin, `{"enabled":true}`)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(status).To(Equal(http.StatusOK), string(body))
+			annotation := func() string {
+				out, err := exec.Command("kubectl", "get", "ns", "isolado", "-o",
+					`jsonpath={.metadata.annotations.k8s\.ovn\.org/acl-logging}`).Output()
+				Expect(err).NotTo(HaveOccurred())
+				return string(out)
+			}
+			Expect(annotation()).To(Equal(`{"deny":"alert"}`))
+
+			By("showing the blocked connections")
+			Eventually(func(g Gomega) {
+				status, body, err := callUI(http.MethodGet, "effectiveness/isolado", admin, "")
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(status).To(Equal(http.StatusOK), string(body))
+				var got struct {
+					View struct {
+						Blocked int
+						Rows    []struct {
+							Direction string
+							Port      int
+							Peer      struct{ Name string }
+						}
+					}
+				}
+				g.Expect(json.Unmarshal(body, &got)).To(Succeed())
+				g.Expect(got.View.Blocked).To(BeNumerically(">", 0))
+				g.Expect(got.View.Rows).To(HaveLen(1))
+				g.Expect(got.View.Rows[0].Direction).To(Equal("Ingress"))
+				g.Expect(got.View.Rows[0].Port).To(Equal(8080))
+				g.Expect(got.View.Rows[0].Peer.Name).To(Equal("203.0.113.9"))
+			}, 2*time.Minute).Should(Succeed())
+
+			By("turning the monitoring off")
+			status, body, err = callUI(http.MethodPut, "effectiveness/isolado/monitoring", admin, `{"enabled":false}`)
+			Expect(err).NotTo(HaveOccurred())
+			Expect(status).To(Equal(http.StatusOK), string(body))
+			Expect(annotation()).To(BeEmpty())
+		})
 	})
 })
+
+// callUI chama a API da interface pelo port-forward.
+func callUI(method, path, token, body string) (int, []byte, error) {
+	req, err := http.NewRequest(method, "http://127.0.0.1:18090/api/"+path, strings.NewReader(body))
+	if err != nil {
+		return 0, nil, err
+	}
+	req.Header.Set("Authorization", "Bearer "+token)
+	req.Header.Set("X-Netpol-Ui", "1")
+	res, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return 0, nil, err
+	}
+	defer func() { _ = res.Body.Close() }()
+	out, err := io.ReadAll(res.Body)
+	return res.StatusCode, out, err
+}
 
 // serviceAccountToken returns a token for the specified service account in the given namespace.
 // It uses the Kubernetes TokenRequest API to generate a token by directly sending a request

@@ -1,5 +1,6 @@
 /* Só o que o PatternFly não tem. Cores e espaços sempre pelas variáveis dele, para o tema escuro funcionar. */
 :root { color-scheme: light; }
+[hidden] { display: none !important; }
 :root.pf-v6-theme-dark { color-scheme: dark; }
 .app-logo { display: flex; align-items: center; gap: var(--pf-t--global--spacer--sm); font: var(--pf-t--global--font--weight--heading--default) var(--pf-t--global--font--size--heading--sm) var(--pf-t--global--font--family--heading); color: var(--pf-t--global--text--color--regular); text-decoration: none; }
 .app-logo img { height: 1.75rem; }
@@ -57,3 +58,26 @@
 .app-added { background: var(--pf-t--global--color--nonstatus--green--default); color: var(--pf-t--global--text--color--nonstatus--on-green--default); }
 .app-removed { background: var(--pf-t--global--color--nonstatus--red--default); color: var(--pf-t--global--text--color--nonstatus--on-red--default); }
 .app-inline { display: flex; align-items: center; gap: var(--pf-t--global--spacer--sm); }
+
+/* Painel de efetividade */
+.app-tiles { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr)); gap: var(--pf-t--global--spacer--md); }
+.app-tile .pf-v6-c-card__body { display: flex; flex-direction: column; gap: var(--pf-t--global--spacer--sm); padding-block: var(--pf-t--global--spacer--md); }
+.app-tile-name { font-size: var(--pf-t--global--font--size--body--sm); font-weight: var(--pf-t--global--font--weight--body--bold); }
+.app-tile-value { font: var(--pf-t--global--font--weight--heading--default) var(--pf-t--global--font--size--heading--2xl)/1.2 var(--pf-t--global--font--family--heading); }
+.app-help { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(20rem, 100%), 1fr)); grid-auto-flow: row; gap: var(--pf-t--global--spacer--xs) var(--pf-t--global--spacer--lg); }
+.app-help dt { font-weight: var(--pf-t--global--font--weight--body--bold); }
+.app-peer { display: inline-block; }
+.app-arrow-blocked { color: var(--app-blocked); } .app-arrow-allowed { color: var(--app-allowed); }
+/* Par conferido para daltonismo e contraste nos dois temas. */
+:root { --app-blocked: #ca6c0f; --app-allowed: #0066cc; }
+:root.pf-v6-theme-dark { --app-blocked: #d9771a; --app-allowed: #4394e5; }
+.app-chart { position: relative; }
+.app-chart svg { display: block; width: 100%; height: auto; }
+.app-bar-blocked { fill: var(--app-blocked); } .app-bar-allowed { fill: var(--app-allowed); }
+.app-grid { stroke: var(--pf-t--global--border--color--default); stroke-width: 1; }
+.app-axis { fill: var(--pf-t--global--text--color--subtle); font-size: 12px; }
+.app-hit { fill: transparent; } .app-hit:hover { fill: var(--pf-t--global--border--color--default); fill-opacity: .35; }
+.app-chart-tip { position: absolute; top: 0; padding: var(--pf-t--global--spacer--sm); border: 1px solid var(--pf-t--global--border--color--default); border-radius: var(--pf-t--global--border--radius--small); background: var(--pf-t--global--background--color--primary--default); font-size: var(--pf-t--global--font--size--body--sm); pointer-events: none; }
+.app-legend { display: flex; gap: var(--pf-t--global--spacer--md); font-size: var(--pf-t--global--font--size--body--sm); }
+.app-legend > span::before { content: ""; display: inline-block; width: .75rem; height: .75rem; margin-inline-end: .4rem; border-radius: 2px; vertical-align: -1px; }
+.app-key-blocked::before { background: var(--app-blocked); } .app-key-allowed::before { background: var(--app-allowed); }

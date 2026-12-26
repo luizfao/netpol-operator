@@ -12,7 +12,7 @@ Ao final, um namespace de teste terá entrada e saída isoladas por um perfil.
 ## 1. Instale
 
 ```sh
-export IMG=quay.io/SEU_USUARIO/netpol-operator:v0.2.2
+export IMG=quay.io/SEU_USUARIO/netpol-operator:v0.3.0
 make docker-build docker-push IMG=$IMG CONTAINER_TOOL=podman
 make deploy-openshift IMG=$IMG KUBECTL=oc
 oc -n netpol-operator-system rollout status deployment/netpol-operator-controller-manager
@@ -69,4 +69,4 @@ Retirar o namespace da lista remove as policies dele:
 oc patch npp isolamento-padrao --type=merge -p '{"spec":{"namespaces":[]}}'
 ```
 
-A seguir: [criar seus próprios perfis](uso.md).
+A seguir: [criar seus próprios perfis](uso.md) e [acompanhar o que eles bloqueiam](efetividade.md).

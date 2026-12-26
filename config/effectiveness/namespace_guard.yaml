@@ -1,0 +1,46 @@
+# Limita a conta do operador à anotação que liga o log de ACLs do OVN. Sem isto, quem controlasse
+# o operador poderia trocar labels de qualquer namespace, e com eles afrouxar a segurança dos pods
+# ou entrar na lista de origens liberadas de uma NetworkPolicy.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: netpol-operator-namespace-annotation
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: [""]
+      apiVersions: ["*"]
+      operations: ["CREATE", "UPDATE", "DELETE"]
+      resources: ["namespaces", "namespaces/*"]
+  matchConditions:
+  - name: conta-do-operador
+    expression: "request.userInfo.username == 'system:serviceaccount:netpol-operator-system:netpol-operator-controller-manager'"
+  variables:
+  - name: antes
+    expression: "oldObject == null ? {} : oldObject.metadata.?annotations.orValue({})"
+  - name: depois
+    expression: "object == null ? {} : object.metadata.?annotations.orValue({})"
+  validations:
+  - expression: "request.operation == 'UPDATE'"
+    message: o operador não cria nem apaga namespaces
+  - expression: >-
+      request.operation != 'UPDATE' || (
+      variables.depois.all(k, k == 'k8s.ovn.org/acl-logging' || (k in variables.antes && variables.antes[k] == variables.depois[k])) &&
+      variables.antes.all(k, k == 'k8s.ovn.org/acl-logging' || k in variables.depois))
+    message: a única anotação que o operador altera é k8s.ovn.org/acl-logging
+  - expression: >-
+      request.operation != 'UPDATE' || (
+      object.metadata.?labels.orValue({}) == oldObject.metadata.?labels.orValue({}) &&
+      object.metadata.?finalizers.orValue([]) == oldObject.metadata.?finalizers.orValue([]) &&
+      object.metadata.?ownerReferences.orValue([]) == oldObject.metadata.?ownerReferences.orValue([]) &&
+      object.spec == oldObject.spec)
+    message: o operador não altera labels, finalizers, donos nem o spec de um namespace
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: netpol-operator-namespace-annotation
+spec:
+  policyName: netpol-operator-namespace-annotation
+  validationActions: ["Deny"]

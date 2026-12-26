@@ -25,6 +25,7 @@ rules:
 - apiGroups:
   - admissionregistration.k8s.io
   resourceNames:
+  - netpol-operator-namespace-annotation
   - netpol-operator-networkpolicy-guard
   - netpol-operator-test-pods
   resources:

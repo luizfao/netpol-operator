@@ -1,0 +1,27 @@
+# A cobertura conta os pods que cada NetworkPolicy escolhe, e o log do OVN só traz IPs, que são
+# trocados pelos nomes dos pods. Alterar namespaces serve para uma anotação só, a que liga o log:
+# namespace_guard.yaml recusa qualquer outra mudança.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: netpol-operator-effectiveness
+rules:
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["list"]
+- apiGroups: [""]
+  resources: ["namespaces"]
+  verbs: ["patch"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: netpol-operator-effectiveness
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: netpol-operator-effectiveness
+subjects:
+- kind: ServiceAccount
+  name: netpol-operator-controller-manager
+  namespace: netpol-operator-system

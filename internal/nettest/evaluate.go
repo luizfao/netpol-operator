@@ -56,7 +56,7 @@ func side(dir networkingv1.PolicyType, subject, peer, dst Endpoint, proto corev1
 	var selecting, allowing []string
 	for i := range subject.Pod.Policies {
 		np := &subject.Pod.Policies[i]
-		if !hasType(np, dir) || !selects(&np.Spec.PodSelector, subject.Pod.Labels) {
+		if !HasType(np, dir) || !Selects(&np.Spec.PodSelector, subject.Pod.Labels) {
 			continue
 		}
 		name := np.Namespace + "/" + np.Name
@@ -74,7 +74,8 @@ func side(dir networkingv1.PolicyType, subject, peer, dst Endpoint, proto corev1
 	return false, "não liberada por " + strings.Join(selecting, ", ")
 }
 
-func hasType(np *networkingv1.NetworkPolicy, dir networkingv1.PolicyType) bool {
+// HasType diz se a policy controla o sentido, com os padrões do Kubernetes.
+func HasType(np *networkingv1.NetworkPolicy, dir networkingv1.PolicyType) bool {
 	if len(np.Spec.PolicyTypes) > 0 {
 		return slices.Contains(np.Spec.PolicyTypes, dir)
 	}
@@ -104,9 +105,9 @@ func matchPeer(ns string, p networkingv1.NetworkPolicyPeer, e Endpoint) bool {
 		return false
 	}
 	if p.NamespaceSelector == nil {
-		return e.Pod.Namespace == ns && selects(p.PodSelector, e.Pod.Labels)
+		return e.Pod.Namespace == ns && Selects(p.PodSelector, e.Pod.Labels)
 	}
-	return selects(p.NamespaceSelector, e.Pod.NamespaceLabels) && (p.PodSelector == nil || selects(p.PodSelector, e.Pod.Labels))
+	return Selects(p.NamespaceSelector, e.Pod.NamespaceLabels) && (p.PodSelector == nil || Selects(p.PodSelector, e.Pod.Labels))
 }
 
 func matchPort(p networkingv1.NetworkPolicyPort, dst Endpoint, proto corev1.Protocol) bool {
@@ -129,7 +130,8 @@ func matchPort(p networkingv1.NetworkPolicyPort, dst Endpoint, proto corev1.Prot
 	return dst.Port == p.Port.IntVal
 }
 
-func selects(s *metav1.LabelSelector, l map[string]string) bool {
+// Selects aplica um seletor; um seletor inválido não escolhe nada.
+func Selects(s *metav1.LabelSelector, l map[string]string) bool {
 	sel, err := metav1.LabelSelectorAsSelector(s)
 	return err == nil && sel.Matches(labels.Set(l))
 }

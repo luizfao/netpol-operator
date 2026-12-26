@@ -106,7 +106,7 @@ func (s *Server) recordDenied(r *http.Request, u *authnv1.UserInfo, err error) {
 		Message: r.Method + " " + r.URL.Path + ": " + he.msg}
 	if ns := r.PathValue("namespace"); ns != "" {
 		e.Object = audit.Object{Kind: audit.KindTest, Namespace: ns, Name: r.PathValue("name")}
-		if strings.Contains(r.Pattern, "/discovery/") {
+		if strings.Contains(r.Pattern, "/discovery/") || strings.Contains(r.Pattern, "/effectiveness/") {
 			e.Object = audit.Object{Kind: "Namespace", Name: ns}
 		}
 	} else if name := r.PathValue("name"); name != "" {

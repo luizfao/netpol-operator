@@ -1,0 +1,28 @@
+# O container ovn-acl-logging, em cada nó, copia o log de ACLs do OVN para a própria saída.
+# Lê-lo por aqui dispensa acesso ao nó. Só existe em clusters com OVN-Kubernetes.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: netpol-operator-ovn-logs
+  namespace: openshift-ovn-kubernetes
+rules:
+- apiGroups: [""]
+  resources: ["pods"]
+  verbs: ["list"]
+- apiGroups: [""]
+  resources: ["pods/log"]
+  verbs: ["get"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: netpol-operator-ovn-logs
+  namespace: openshift-ovn-kubernetes
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: netpol-operator-ovn-logs
+subjects:
+- kind: ServiceAccount
+  name: netpol-operator-controller-manager
+  namespace: netpol-operator-system

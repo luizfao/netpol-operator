@@ -64,6 +64,17 @@ var _ = Describe("NetworkPolicyProfile", func() {
 			return out
 		}
 	}
+	restored := func() []string {
+		events, err := auditStore.Query(audit.Filter{Text: id + "."}, 100)
+		Expect(err).NotTo(HaveOccurred())
+		out := []string{}
+		for _, e := range events {
+			if e.Restored && e.Profile == id {
+				out = append(out, e.Action)
+			}
+		}
+		return out
+	}
 	state := func(ns string) func() v1alpha1.NamespaceState {
 		return func() v1alpha1.NamespaceState {
 			var p v1alpha1.NetworkPolicyProfile
@@ -221,6 +232,8 @@ var _ = Describe("NetworkPolicyProfile", func() {
 		uid := np.UID
 		Expect(k8sClient.Delete(ctx, &np)).To(Succeed())
 		Eventually(func() bool { return get() == nil && np.UID != uid }, wait, tick).Should(BeTrue())
+		// Do mais novo ao mais antigo. A criação pelo perfil não conta como desvio.
+		Eventually(restored, wait, tick).Should(Equal([]string{"create", "update"}))
 	})
 
 	It("restaura uma policy adulterada para parecer de outro dono", func() {
@@ -243,6 +256,18 @@ var _ = Describe("NetworkPolicyProfile", func() {
 			return len(np.Spec.Ingress) == 0 && np.OwnerReferences[0].Kind == "NetworkPolicyProfile" && np.Labels["netpol.luizfao.github.io/profile"] == id
 		}, wait, tick).Should(BeTrue())
 		Expect(state(ns)()).To(Equal(v1alpha1.StateApplied))
+		Eventually(restored, wait, tick).Should(Equal([]string{"update"}))
+
+		By("não contar como desvio o que volta com o namespace ou com o perfil")
+		var p v1alpha1.NetworkPolicyProfile
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: id}, &p)).To(Succeed())
+		Expect(k8sClient.Delete(ctx, &p)).To(Succeed())
+		time.Sleep(500 * time.Millisecond)
+		get()
+		Expect(k8sClient.Delete(ctx, &np)).To(Succeed()) // o envtest não tem garbage collector
+		Expect(k8sClient.Create(ctx, newProfile(denyAll))).To(Succeed())
+		Eventually(names(ns), wait, tick).Should(HaveLen(1))
+		Consistently(restored, time.Second, tick).Should(HaveLen(1))
 	})
 
 	It("não toca em namespace de sistema sem liberação explícita", func() {
