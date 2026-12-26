@@ -6,20 +6,41 @@ Ao final, um namespace de teste terá entrada e saída isoladas por um perfil.
 
 - OpenShift 4.17 ou mais novo, com OVN-Kubernetes. A trava de NetworkPolicies usa ValidatingAdmissionPolicy, disponível a partir dessa versão.
 - `oc` com um usuário `cluster-admin`.
-- `make`, Go 1.26 ou mais novo, `openssl` e Podman ou Docker.
-- Um registry em que você possa publicar a imagem e de onde o cluster possa baixá-la. Ainda não há imagem pública.
+- `make` e `openssl`.
+- Acesso do cluster a `ghcr.io`, de onde vem a imagem. Se ele não tiver, [gere a sua](#gerar-a-própria-imagem).
 
 ## 1. Instale
 
 ```sh
-export IMG=quay.io/SEU_USUARIO/netpol-operator:v0.3.0
-make docker-build docker-push IMG=$IMG CONTAINER_TOOL=podman
+export IMG=ghcr.io/luizfao/netpol-operator:v0.3.1
 make deploy-openshift IMG=$IMG KUBECTL=oc
 oc -n netpol-operator-system rollout status deployment/netpol-operator-controller-manager
 ```
 
 > [!WARNING]
 > A instalação ativa uma trava no cluster inteiro: a partir daí, só administradores criam, alteram ou apagam NetworkPolicies. Se times ou pipelines gerenciam as próprias policies, leia [Instalar sem a trava](configuracao.md#instalar-sem-a-trava) antes.
+
+### Gerar a própria imagem
+
+Só é necessário se o cluster não alcança o `ghcr.io` ou se você mudou o código. Precisa de Podman ou Docker e de um registry de onde o cluster possa baixar a imagem. O Go não é necessário: a compilação ocorre dentro do container.
+
+```sh
+export IMG=quay.io/SEU_USUARIO/netpol-operator:v0.3.1
+make docker-build docker-push IMG=$IMG CONTAINER_TOOL=podman
+make deploy-openshift IMG=$IMG KUBECTL=oc
+```
+
+### Se o pod ficar em `ImagePullBackOff`
+
+O cluster não conseguiu baixar a imagem. Veja o motivo com `oc -n netpol-operator-system describe pod`. Com `unauthorized` ou `denied`, a imagem está privada: torne-a pública no registry ou dê a credencial à conta do operador e recrie o pod. No `ghcr.io`, a senha é um token pessoal clássico só com `read:packages`:
+
+```sh
+read -rsp 'Token: ' TOKEN; echo
+oc -n netpol-operator-system create secret docker-registry imagem-netpol \
+  --docker-server=ghcr.io --docker-username=SEU_USUARIO --docker-password="$TOKEN"
+oc -n netpol-operator-system secrets link netpol-operator-controller-manager imagem-netpol --for=pull
+oc -n netpol-operator-system delete pod -l control-plane=controller-manager
+```
 
 ## 2. Crie um perfil em simulação
 

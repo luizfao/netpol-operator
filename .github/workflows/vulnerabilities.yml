@@ -2,6 +2,7 @@ name: Vulnerabilities
 
 on:
   push:
+    branches: [main]
   pull_request:
   schedule:
     - cron: "0 9 * * 1"

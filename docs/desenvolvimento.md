@@ -31,6 +31,8 @@ make vuln                 # vulnerabilidades conhecidas no Go e nas dependência
 make manifests generate   # depois de mudar api/ ou os marcadores +kubebuilder
 ```
 
+O `make deploy-openshift` instala os manifestos como estão em `config/`, sem gerá-los de novo.
+
 Para rodar o operador e a interface na sua máquina, contra o cluster do contexto atual:
 
 ```sh
@@ -48,6 +50,9 @@ A `main` só recebe versões prontas. Para mudar algo:
 2. Suba a versão no `Makefile`, no `README.md` e no `docs/quickstart.md`: o último número para correções, o do meio para funções novas.
 3. Descreva a mudança no [CHANGELOG.md](../CHANGELOG.md).
 4. Com os testes do GitHub verdes, junte na `main` e crie a tag `vX.Y.Z` e a release.
+5. Confira em **Actions** se o workflow **Image** publicou `ghcr.io/luizfao/netpol-operator:vX.Y.Z`. O resumo dele mostra o digest, para [fixar a imagem](seguranca.md#antes-de-usar-em-produção).
+
+A tag precisa ser igual à versão do `Makefile`; se não for, o workflow falha sem publicar. A imagem é só para `amd64`.
 
 ## Convenções
 
