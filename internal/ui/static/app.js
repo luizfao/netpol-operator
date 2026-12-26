@@ -6,6 +6,7 @@ import {
 import * as discovery from './discovery.js';
 import * as audit from './audit.js';
 import * as tests from './tests.js';
+import * as effectiveness from './effectiveness.js';
 
 const state = { me: null, cluster: null, profiles: [], policies: [], selected: new Set(), edit: null, draft: null };
 const DEFAULT_KEY = 'netpol.luizfao.github.io/profile';
@@ -113,6 +114,7 @@ const SCREENS = {
   tests: { group: 'Políticas de rede', title: 'Testes', show: () => admin() && state.me.policyTests, load: tests.load, view: tests.view },
   cluster: { group: 'Rede do cluster', title: 'Endereços e Services', show: admin, load: loadAdmin, view: viewCluster },
   discovery: { group: 'Rede do cluster', title: 'Descoberta de tráfego', show: () => state.me.discovery, load: discovery.load, view: (ns) => discovery.view(admin() && openDraft, ns) },
+  effectiveness: { group: 'Segurança', title: 'Efetividade', show: () => state.me.effectiveness, load: effectiveness.load, view: (ns) => effectiveness.view(admin(), ns) },
   audit: { group: 'Segurança', title: 'Auditoria', show: () => state.me.audit, load: audit.load, view: audit.view },
 };
 
@@ -126,7 +128,7 @@ async function open() {
   const screen = SCREENS[key];
   if (!screen?.show()) { location.replace('#/'); return; }
   $('sidebar').classList.remove('pf-m-expanded');
-  await screen.load();
+  await screen.load(...args);
   if (seq !== opening) return; // o usuário já foi para outra tela
   leave();
   state.edit = null;

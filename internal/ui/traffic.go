@@ -78,35 +78,46 @@ func (s *Server) managesNetwork(r *http.Request, u *authnv1.UserInfo, ns string)
 		Verb: "manage", Group: v1alpha1.GroupVersion.Group, Resource: "networkpolicies", Namespace: ns})
 }
 
-func (s *Server) listTraffic(r *http.Request, u *authnv1.UserInfo) (any, error) {
+// managedNamespaces devolve os namespaces em que managesNetwork vale. all diz se vale no cluster todo.
+func (s *Server) managedNamespaces(r *http.Request, u *authnv1.UserInfo) (out []corev1.Namespace, all bool, err error) {
 	var list corev1.NamespaceList
 	if err := s.Client.List(r.Context(), &list); err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	all, err := s.managesNetwork(r, u, "")
+	if all, err = s.managesNetwork(r, u, ""); err != nil {
+		return nil, false, err
+	}
+	for _, n := range list.Items {
+		ok := all
+		if !ok {
+			if ok, err = s.managesNetwork(r, u, n.Name); err != nil {
+				return nil, false, err
+			}
+		}
+		if ok {
+			out = append(out, n)
+		}
+	}
+	slices.SortFunc(out, func(a, b corev1.Namespace) int { return strings.Compare(a.Name, b.Name) })
+	return out, all, nil
+}
+
+func (s *Server) listTraffic(r *http.Request, u *authnv1.UserInfo) (any, error) {
+	list, all, err := s.managedNamespaces(r, u)
 	if err != nil {
 		return nil, err
 	}
 	namespaces, collections := []Namespace{}, []discovery.Summary{}
 	allowed := map[string]bool{}
-	for _, n := range list.Items {
-		ok := all
-		if !ok {
-			if ok, err = s.managesNetwork(r, u, n.Name); err != nil {
-				return nil, err
-			}
-		}
-		if ok {
-			allowed[n.Name] = true
-			namespaces = append(namespaces, Namespace{Name: n.Name, System: profile.IsSystem(n.Name, s.OperatorNamespace)})
-		}
+	for _, n := range list {
+		allowed[n.Name] = true
+		namespaces = append(namespaces, Namespace{Name: n.Name, System: profile.IsSystem(n.Name, s.OperatorNamespace)})
 	}
 	for _, c := range s.Traffic.List() {
 		if all || allowed[c.Namespace] { // o administrador vê também as de namespaces já excluídos
 			collections = append(collections, c)
 		}
 	}
-	slices.SortFunc(namespaces, func(a, b Namespace) int { return strings.Compare(a.Name, b.Name) })
 	return map[string]any{"persistent": s.Traffic.Persistent(), "lastFlow": s.lastFlow(),
 		"namespaces": namespaces, "collections": collections}, nil
 }

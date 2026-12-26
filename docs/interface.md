@@ -61,6 +61,7 @@ A tela abre em `#/exemplo`. As partes seguintes do endereço chegam como argumen
 | Avisar o resultado | `notice(texto, erro)`; dentro da página, `alert(tipo, título, texto)` |
 | Lista vazia | `emptyState(título, texto, botão)` |
 | Mudar de tela | `link(texto, ...partes)`, `go(...partes)` |
+| Ligar e desligar na hora | `switcher(...)`, a chave do console; veja `effectiveness.js` |
 | Atualizar sozinha | `setInterval` que chama `.draw()`, com `onLeave(() => clearInterval(id))` |
 
 ## Regras

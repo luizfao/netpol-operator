@@ -11,3 +11,6 @@
 - op: add
   path: /spec/template/spec/containers/1/args/-
   value: --enable-policy-tests
+- op: add
+  path: /spec/template/spec/containers/1/args/-
+  value: --enable-effectiveness

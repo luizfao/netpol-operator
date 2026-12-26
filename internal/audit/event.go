@@ -98,6 +98,8 @@ type Event struct {
 	Object  Object    `json:"object"`
 	Profile string    `json:"profile,omitempty"`
 	Message string    `json:"message,omitempty"`
+	// Restored marca a alteração do operador que desfez uma mudança feita fora do perfil.
+	Restored bool `json:"restored,omitempty"`
 	// Before e After guardam labels, ownerReferences e spec.
 	Before json.RawMessage `json:"before,omitempty"`
 	After  json.RawMessage `json:"after,omitempty"`

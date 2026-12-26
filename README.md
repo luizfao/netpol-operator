@@ -1,6 +1,6 @@
 # netpol-operator
 
-Operador para OpenShift que aplica NetworkPolicies a partir de perfis. O perfil reúne as policies e a lista de namespaces em que elas valem. O operador as cria, desfaz alterações manuais e as remove quando o namespace sai da lista. Os namespaces das aplicações não são alterados.
+Operador para OpenShift que aplica NetworkPolicies a partir de perfis. O perfil reúne as policies e a lista de namespaces em que elas valem. O operador as cria, desfaz alterações manuais e as remove quando o namespace sai da lista. Os namespaces das aplicações não são alterados, a não ser que você ligue o monitoramento de bloqueios, que usa uma anotação.
 
 ```yaml
 apiVersion: netpol.luizfao.github.io/v1alpha1
@@ -26,6 +26,7 @@ O que ele faz além de copiar policies:
 - **Não aplica pela metade.** Se uma policy do perfil for inválida, nada muda no namespace.
 - **Audita.** Registra quem alterou o quê, pela interface, por `oc` ou pelo próprio operador, e exporta para investigação.
 - **Testa o que aplicou.** Conexões reais mostram se o tráfego segue as policies em vigor.
+- **Mede a efetividade.** Um painel mostra quanto do cluster está protegido, o que foi bloqueado e o que mudou desde a instalação.
 - **Controla quem altera.** Só administradores mudam NetworkPolicies; os demais usuários veem as dos seus namespaces.
 
 ## Documentação
@@ -36,6 +37,7 @@ O que ele faz além de copiar policies:
 | Criar perfis, usar a interface e resolver problemas | [Guia de uso](docs/uso.md) |
 | Consultar os campos do perfil, permissões e opções de instalação | [Configuração](docs/configuracao.md) |
 | Descobrir o tráfego de um namespace e gerar as policies | [Descoberta de tráfego](docs/descoberta.md) |
+| Ver o que as policies protegem e bloqueiam | [Efetividade](docs/efetividade.md) |
 | Ver quem alterou o quê e guardar os registros | [Auditoria](docs/auditoria.md) |
 | Entender por que o operador é assim | [Decisões](docs/decisoes/README.md) |
 | Proteger a instalação e conhecer os limites | [Segurança](docs/seguranca.md) |
@@ -43,9 +45,9 @@ O que ele faz além de copiar policies:
 
 ## Situação
 
-Versão 0.2.2, API `v1alpha1`: os campos ainda podem mudar. O que mudou em cada versão está em [Versões](CHANGELOG.md).
+Versão 0.3.0, API `v1alpha1`: os campos ainda podem mudar. O que mudou em cada versão está em [Versões](CHANGELOG.md).
 
-O operador foi testado em um cluster Kubernetes comum, com policies bloqueando tráfego de verdade, mas **ainda não em um cluster OpenShift**. Faltam validar lá o login na interface, a descoberta de IPs, o webhook da auditoria e a descoberta de tráfego. Comece com perfis em `DryRun`.
+O operador foi testado em um cluster Kubernetes comum, com policies bloqueando tráfego de verdade, mas **ainda não em um cluster OpenShift**. Faltam validar lá o login na interface, a descoberta de IPs, o webhook da auditoria, a descoberta de tráfego e a leitura dos bloqueios no painel de efetividade. Comece com perfis em `DryRun`.
 
 ## Licença
 

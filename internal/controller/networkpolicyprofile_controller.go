@@ -55,6 +55,38 @@ type NetworkPolicyProfileReconciler struct {
 	Discover func(context.Context) (*cluster.Facts, error)
 	// Audit recebe cada alteração feita nas NetworkPolicies. Opcional.
 	Audit audit.Recorder
+
+	// applied guarda o que esta execução gravou em cada policy. Se o desejado continua igual e
+	// o cluster mudou, a mudança veio de fora do perfil. Só o laço de reconciliação o usa.
+	applied map[client.ObjectKey]networkingv1.NetworkPolicySpec
+}
+
+const restoredReason = "desfez uma alteração feita fora do perfil"
+
+// restores diz se gravar want desfaz uma mudança alheia, e não uma edição do perfil.
+func (r *NetworkPolicyProfileReconciler) restores(want *networkingv1.NetworkPolicy) bool {
+	last, ok := r.applied[client.ObjectKeyFromObject(want)]
+	return ok && equality.Semantic.DeepEqual(last, want.Spec)
+}
+
+func (r *NetworkPolicyProfileReconciler) remember(np *networkingv1.NetworkPolicy) {
+	if r.applied == nil {
+		r.applied = map[client.ObjectKey]networkingv1.NetworkPolicySpec{}
+	}
+	r.applied[client.ObjectKeyFromObject(np)] = *np.Spec.DeepCopy()
+}
+
+// forget descarta as policies de um namespace excluído: recriá-lo não é desfazer nada.
+func (r *NetworkPolicyProfileReconciler) forget(gone func(ns string) bool) {
+	maps.DeleteFunc(r.applied, func(k client.ObjectKey, _ networkingv1.NetworkPolicySpec) bool { return gone(k.Namespace) })
+}
+
+// forgetProfile faz o mesmo para um perfil excluído ou em simulação.
+func (r *NetworkPolicyProfileReconciler) forgetProfile(name string) {
+	maps.DeleteFunc(r.applied, func(k client.ObjectKey, _ networkingv1.NetworkPolicySpec) bool {
+		i := strings.LastIndex(k.Name, ".") // o nome da policy não tem ponto; o do perfil pode ter
+		return i > 0 && k.Name[:i] == name
+	})
 }
 
 // +kubebuilder:rbac:groups=netpol.luizfao.github.io,resources=networkpolicyprofiles,verbs=get;list;watch;create;update;delete
@@ -67,10 +99,15 @@ type NetworkPolicyProfileReconciler struct {
 func (r *NetworkPolicyProfileReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
 	var p v1alpha1.NetworkPolicyProfile
 	if err := r.Get(ctx, req.NamespacedName, &p); err != nil {
+		r.forgetProfile(req.Name)
 		return ctrl.Result{}, client.IgnoreNotFound(err)
+	}
+	if p.Spec.Mode == v1alpha1.ModeDryRun {
+		r.forgetProfile(p.Name)
 	}
 	if !p.DeletionTimestamp.IsZero() {
 		// As policies têm ownerReference para o perfil: o garbage collector as remove.
+		r.forgetProfile(p.Name)
 		return ctrl.Result{}, nil
 	}
 
@@ -105,6 +142,7 @@ func (r *NetworkPolicyProfileReconciler) Reconcile(ctx context.Context, req ctrl
 		existing[ns.Name] = true
 		if !ns.DeletionTimestamp.IsZero() {
 			targets[ns.Name] = true // o próprio namespace está levando as policies embora
+			r.forget(func(n string) bool { return n == ns.Name })
 			continue
 		}
 		match := profile.Matches(&p, ns)
@@ -133,6 +171,8 @@ func (r *NetworkPolicyProfileReconciler) Reconcile(ctx context.Context, req ctrl
 			errs = append(errs, fmt.Errorf("namespace %s: %w", ns.Name, err))
 		}
 	}
+
+	r.forget(func(n string) bool { return !existing[n] })
 
 	for _, name := range p.Spec.Namespaces {
 		if !strings.Contains(name, "*") && !existing[name] {
@@ -265,6 +305,8 @@ func (r *NetworkPolicyProfileReconciler) syncNamespace(ctx context.Context, p *v
 		if !equality.Semantic.DeepEqual(have, merged) {
 			update = append(update, merged)
 			current[want.Name] = have
+		} else if p.Spec.Mode != v1alpha1.ModeDryRun {
+			r.remember(want)
 		}
 	}
 
@@ -285,20 +327,24 @@ func (r *NetworkPolicyProfileReconciler) syncNamespace(ctx context.Context, p *v
 	}
 
 	for _, np := range create {
+		restored := r.restores(np)
 		err := r.Create(ctx, np)
-		r.record(ctx, p, nil, np, err, "")
+		r.record(ctx, p, nil, np, err, "", restored)
 		if err != nil {
 			return fail(err)
 		}
+		r.remember(np)
 	}
 	for _, np := range update {
+		restored := r.restores(np)
 		err := r.Update(ctx, np)
 		if !apierrors.IsConflict(err) { // o cache estava atrasado; a próxima tentativa registra
-			r.record(ctx, p, current[np.Name], np, err, "")
+			r.record(ctx, p, current[np.Name], np, err, "", restored)
 		}
 		if err != nil {
 			return fail(err)
 		}
+		r.remember(np)
 	}
 	for _, np := range stale {
 		if err := r.deletePolicy(ctx, p, np, "a policy saiu do perfil"); err != nil {
@@ -315,21 +361,25 @@ func (r *NetworkPolicyProfileReconciler) syncNamespace(ctx context.Context, p *v
 
 func (r *NetworkPolicyProfileReconciler) deletePolicy(ctx context.Context, p *v1alpha1.NetworkPolicyProfile, np *networkingv1.NetworkPolicy, reason string) error {
 	err := r.Delete(ctx, np)
+	delete(r.applied, client.ObjectKeyFromObject(np))
 	if apierrors.IsNotFound(err) {
 		return nil // outra pessoa apagou antes; não é uma ação do operador
 	}
-	r.record(ctx, p, np, nil, err, reason)
+	r.record(ctx, p, np, nil, err, reason, false)
 	return err
 }
 
 // record registra o que o operador fez e a versão do perfil que motivou.
-func (r *NetworkPolicyProfileReconciler) record(ctx context.Context, p *v1alpha1.NetworkPolicyProfile, before, after client.Object, err error, reason string) {
+func (r *NetworkPolicyProfileReconciler) record(ctx context.Context, p *v1alpha1.NetworkPolicyProfile, before, after client.Object, err error, reason string, restored bool) {
 	if r.Audit == nil {
 		return
 	}
 	e := audit.Change(audit.SourceOperator, before, after)
 	e.Actor.User, e.Profile = "netpol-operator", p.Name
 	e.Message = fmt.Sprintf("perfil %s, geração %d", p.Name, p.Generation)
+	if restored && err == nil {
+		e.Restored, reason = true, restoredReason
+	}
 	if reason != "" {
 		e.Message += ": " + reason
 	}
