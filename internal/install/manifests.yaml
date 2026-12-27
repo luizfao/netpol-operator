@@ -137,7 +137,7 @@ spec:
                         properties:
                           additionalCIDRs:
                             description: |-
-                              IPs ou redes IPv4 que o operador não consegue descobrir, como o IP público da API.
+                              IPs ou redes IPv4 que o operador não consegue descobrir, como um balanceador na frente dos nós.
                               Em ExternalNetworks são bloqueados; em Routes e APIServer são liberados.
                             items:
                               type: string

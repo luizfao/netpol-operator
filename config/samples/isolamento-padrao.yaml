@@ -62,8 +62,8 @@ spec:
         - podSelector: {}
     clusterEgress:
     # Tudo que está fora do cluster; pods, Services, nós e API ficam bloqueados.
-    # Um IP público da API, se houver, não é visível de dentro do cluster e precisa
-    # ser informado em additionalCIDRs.
+    # A porta da API (6443) fica fechada em qualquer IP, porque o endereço público dela
+    # pode não ser visível de dentro do cluster.
     - type: ExternalNetworks
     # Rotas *.apps, só em 80 e 443
     - type: Routes

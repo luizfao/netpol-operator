@@ -9,6 +9,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	discoveryv1 "k8s.io/api/discovery/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
@@ -124,6 +125,62 @@ func TestExternalNetworksMatchesHandWrittenPolicy(t *testing.T) {
 
 	got = egress(t, f, v1alpha1.ClusterEgress{Type: v1alpha1.EgressAPIServer})
 	equal(t, got, "10.10.10.10/32", "10.10.10.100/32")
+}
+
+// O IP público da API pode não aparecer de dentro do cluster. A porta dela fica fechada em
+// qualquer IP, e o resto continua liberado.
+func TestExternalNetworksBlocksAPIPort(t *testing.T) {
+	internal := dns{"api.lab.example": "10.10.10.100", "api-int.lab.example": "10.10.10.100", "netpol-operator.apps.lab.example": "10.10.10.101"}
+	f, err := mno(internal).Discover(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	open := func(f *Facts, proto corev1.Protocol, port int32) bool {
+		rule, err := f.EgressRule(v1alpha1.ClusterEgress{Type: v1alpha1.EgressExternalNetworks})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return len(rule.Ports) == 0 || slices.ContainsFunc(rule.Ports, func(p networkingv1.NetworkPolicyPort) bool {
+			return *p.Protocol == proto && (p.Port == nil || p.Port.IntVal == port || p.EndPort != nil && p.Port.IntVal <= port && port <= *p.EndPort)
+		})
+	}
+	for port, want := range map[int32]bool{1: true, 443: true, 6442: true, 6443: false, 6444: true, 65535: true} {
+		if got := open(f, corev1.ProtocolTCP, port); got != want {
+			t.Errorf("TCP %d liberada: %v", port, got)
+		}
+	}
+	if !open(f, corev1.ProtocolUDP, 6443) || !open(f, corev1.ProtocolSCTP, 6443) {
+		t.Error("só TCP é da API")
+	}
+
+	// Um balanceador pode publicar a API em outra porta.
+	f = &Facts{PodNetworks: []string{"10.232.0.0/14"}}
+	for _, p := range []int32{8443, 6443, 6443, 65535, 1, 443} {
+		f.blockAPIPort(p)
+	}
+	for port, want := range map[int32]bool{1: false, 2: true, 443: true, 6443: false, 8442: true, 8443: false, 65534: true, 65535: false} {
+		if got := open(f, corev1.ProtocolTCP, port); got != want {
+			t.Errorf("com várias portas, TCP %d liberada: %v", port, got)
+		}
+	}
+	if len(f.Warnings) != 1 {
+		t.Errorf("a API na 443 precisa de um aviso: %v", f.Warnings)
+	}
+}
+
+// Pelo IP público de um nó, um pod isolado alcançaria o SSH e os NodePorts de outros namespaces.
+func TestNodePublicIPIsBlocked(t *testing.T) {
+	n := node("worker-nuvem", "10.10.10.40").(*corev1.Node)
+	n.Status.Addresses = append(n.Status.Addresses, corev1.NodeAddress{Type: corev1.NodeExternalIP, Address: "203.0.113.40"})
+	f, err := mno(labDNS, n).Discover(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, match := range []v1alpha1.NodeMatch{"MachineNetwork", v1alpha1.NodeMatchIndividual} {
+		if got := egress(t, f, v1alpha1.ClusterEgress{Type: v1alpha1.EgressExternalNetworks, NodeMatch: match}); !slices.Contains(got, "203.0.113.40/32") {
+			t.Errorf("%s: o IP público do nó ficou liberado: %v", match, got)
+		}
+	}
 }
 
 func TestNodeOutsideMachineNetworkIsBlocked(t *testing.T) {
