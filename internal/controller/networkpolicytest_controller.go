@@ -7,6 +7,7 @@ import (
 	"slices"
 	"time"
 
+	admissionv1 "k8s.io/api/admissionregistration/v1"
 	corev1 "k8s.io/api/core/v1"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
@@ -29,6 +30,10 @@ const (
 	testPoll      = 2 * time.Second
 	// testTimeout é menor que a vida dos pods, para o motivo da falha ainda poder ser lido.
 	testTimeout = nettest.PodLifetime - 2*time.Minute
+
+	accessGuard = "netpol-operator-test-access"
+	// guardDelay é a folga para a API passar a aplicar uma trava recém-criada.
+	guardDelay = 10 * time.Second
 )
 
 // NetworkPolicyTestReconciler executa os testes. As permissões dele ficam em config/tests, e
@@ -95,7 +100,14 @@ func (r *NetworkPolicyTestReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		t.Status.StartTime, t.Status.Phase = &now, v1alpha1.TestRunning
 	}
 
-	done, err := r.advance(ctx, &t)
+	var done bool
+	var err error
+	if before.Status.StartTime == nil {
+		err = r.checkGuarded(ctx, &t)
+	}
+	if err == nil {
+		done, err = r.advance(ctx, &t)
+	}
 	var fatal errTest
 	switch {
 	case errors.As(err, &fatal), apierrors.IsForbidden(err), apierrors.IsInvalid(err):
@@ -117,6 +129,23 @@ func (r *NetworkPolicyTestReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		return ctrl.Result{RequeueAfter: time.Millisecond}, nil // volta para apagar os pods
 	}
 	return ctrl.Result{RequeueAfter: testPoll}, nil
+}
+
+// checkGuarded recusa um teste criado antes da trava de acesso. O OLM entrega o CRD, e o direito de
+// criar testes a quem tem edit em um namespace, antes de o instalador criar a trava; ligar os testes
+// depois executaria o que ficou esperando. Só a instalação pelo catálogo tem esta trava e precisa dela.
+func (r *NetworkPolicyTestReconciler) checkGuarded(ctx context.Context, t *v1alpha1.NetworkPolicyTest) error {
+	for _, guard := range []client.Object{&admissionv1.ValidatingAdmissionPolicy{}, &admissionv1.ValidatingAdmissionPolicyBinding{}} {
+		if err := r.Reader.Get(ctx, client.ObjectKey{Name: accessGuard}, guard); apierrors.IsNotFound(err) {
+			continue
+		} else if err != nil {
+			return err
+		}
+		if t.CreationTimestamp.Before(&metav1.Time{Time: guard.GetCreationTimestamp().Add(guardDelay)}) {
+			return errTest{"o teste foi criado antes da trava que confere quem pode criar testes; crie outro"}
+		}
+	}
+	return nil
 }
 
 func (r *NetworkPolicyTestReconciler) advance(ctx context.Context, t *v1alpha1.NetworkPolicyTest) (bool, error) {

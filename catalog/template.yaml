@@ -1,5 +1,6 @@
 # Versões do catálogo e a ordem de atualização. A cada versão, acrescente uma entrada, com a
-# anterior em replaces, e o pacote dela. "make catalog" gera o catálogo a partir daqui.
+# anterior em replaces, e o pacote dela.
+# Troque a tag do pacote da versão anterior pelo digest, que o resumo do workflow mostra: uma tag pode ser regravada. "make catalog" gera o catálogo a partir daqui.
 schema: olm.template.basic
 entries:
 - schema: olm.package
