@@ -23,3 +23,4 @@ Cada arquivo registra uma decisão, o motivo e o que se perde com ela. Para muda
 | [0017](0017-imagem-no-ghcr.md) | Publicar a imagem no ghcr.io pelo GitHub Actions | Aceita |
 | [0018](0018-monitoramento-nos-testes.md) | Trocar o monitoramento durante um teste | Aceita |
 | [0019](0019-volume-por-padrao.md) | Instalar com volume por padrão | Aceita |
+| [0020](0020-catalogo-olm.md) | Catálogo próprio do OLM, com um instalador separado | Aceita |

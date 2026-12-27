@@ -1,0 +1,14 @@
+# Versões do catálogo e a ordem de atualização. A cada versão, acrescente uma entrada, com a
+# anterior em replaces, e o pacote dela. "make catalog" gera o catálogo a partir daqui.
+schema: olm.template.basic
+entries:
+- schema: olm.package
+  name: netpol-operator
+  defaultChannel: alpha
+- schema: olm.channel
+  package: netpol-operator
+  name: alpha
+  entries:
+  - name: netpol-operator.v0.5.0
+- schema: olm.bundle
+  image: ghcr.io/luizfao/netpol-operator-bundle:v0.5.0

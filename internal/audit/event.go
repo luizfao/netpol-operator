@@ -48,6 +48,8 @@ const (
 	KindPolicy  = "NetworkPolicy"
 	// KindTest não é comparado com o cluster: importa quem pediu o teste, que sonda a rede.
 	KindTest = "NetworkPolicyTest"
+	// KindInstall guarda as opções da instalação pelo OLM. Desligar uma trava passa por ele.
+	KindInstall = "NetPolOperator"
 	// KindRoleBinding e KindClusterRoleBinding só são vistos pelo webhook: as concessões dos papéis do operador.
 	KindRoleBinding        = "RoleBinding"
 	KindClusterRoleBinding = "ClusterRoleBinding"
@@ -137,6 +139,8 @@ func Doc(obj client.Object) json.RawMessage {
 		d.Spec = o.Spec
 	case *v1alpha1.NetworkPolicyTest:
 		d.Spec = o.Spec
+	case *v1alpha1.NetPolOperator:
+		d.Spec = o.Spec
 	case *rbacv1.RoleBinding:
 		d.Spec = grant{o.RoleRef, o.Subjects}
 	case *rbacv1.ClusterRoleBinding:
@@ -176,6 +180,8 @@ func ObjectOf(obj client.Object) Object {
 		o.Kind = KindProfile
 	case *v1alpha1.NetworkPolicyTest:
 		o.Kind = KindTest
+	case *v1alpha1.NetPolOperator:
+		o.Kind = KindInstall
 	case *rbacv1.RoleBinding:
 		o.Kind = KindRoleBinding
 	case *rbacv1.ClusterRoleBinding:

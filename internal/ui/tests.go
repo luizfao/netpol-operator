@@ -18,9 +18,11 @@ const (
 	AnnotationRequestedBy = "netpol.luizfao.github.io/requested-by"
 )
 
-func (s *Server) requireTests(r *http.Request, u *authnv1.UserInfo, verb, ns string) error {
+// requireTests exige a permissão no cluster todo, mesmo para um só namespace: em uma instalação pelo
+// OLM, quem tem edit em um namespace recebe a permissão nele, e a trava só vê a conta do operador.
+func (s *Server) requireTests(r *http.Request, u *authnv1.UserInfo, verb string) error {
 	ok, err := s.Auth.Allowed(r.Context(), u, authzv1.ResourceAttributes{
-		Verb: verb, Group: v1alpha1.GroupVersion.Group, Resource: testResource, Namespace: ns})
+		Verb: verb, Group: v1alpha1.GroupVersion.Group, Resource: testResource})
 	if err != nil {
 		return err
 	}
@@ -33,7 +35,7 @@ func (s *Server) requireTests(r *http.Request, u *authnv1.UserInfo, verb, ns str
 // listTests devolve os testes, do mais novo para o mais antigo. O resultado revela IPs do
 // cluster, então exige permissão no cluster todo.
 func (s *Server) listTests(r *http.Request, u *authnv1.UserInfo) (any, error) {
-	if err := s.requireTests(r, u, "list", ""); err != nil {
+	if err := s.requireTests(r, u, "list"); err != nil {
 		return nil, err
 	}
 	var l v1alpha1.NetworkPolicyTestList
@@ -51,7 +53,7 @@ func (s *Server) listTests(r *http.Request, u *authnv1.UserInfo) (any, error) {
 
 func (s *Server) createTest(r *http.Request, u *authnv1.UserInfo) (any, error) {
 	ns := r.PathValue("namespace")
-	if err := s.requireTests(r, u, "create", ns); err != nil {
+	if err := s.requireTests(r, u, "create"); err != nil {
 		return nil, err
 	}
 	t := &v1alpha1.NetworkPolicyTest{ObjectMeta: metav1.ObjectMeta{Namespace: ns, GenerateName: "teste-",
@@ -75,7 +77,7 @@ func (s *Server) createTest(r *http.Request, u *authnv1.UserInfo) (any, error) {
 
 func (s *Server) deleteTest(r *http.Request, u *authnv1.UserInfo) (any, error) {
 	ns := r.PathValue("namespace")
-	if err := s.requireTests(r, u, "delete", ns); err != nil {
+	if err := s.requireTests(r, u, "delete"); err != nil {
 		return nil, err
 	}
 	t := &v1alpha1.NetworkPolicyTest{}

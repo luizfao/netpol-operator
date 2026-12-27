@@ -1,0 +1,58 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: netpol-operator-installer
+  namespace: netpol-operator-system
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: netpol-operator-installer
+  namespace: netpol-operator-system
+  labels:
+    app.kubernetes.io/name: netpol-operator-installer
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: netpol-operator-installer
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: netpol-operator-installer
+    spec:
+      serviceAccountName: netpol-operator-installer
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+      - name: installer
+        image: controller:latest
+        args: ["install", "--leader-elect"]
+        env:
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        # As imagens que o instalador usa. "make bundle" troca a do operador pela da versão.
+        - name: RELATED_IMAGE_MANAGER
+          value: controller:latest
+        - name: RELATED_IMAGE_OAUTH_PROXY
+          value: registry.redhat.io/openshift4/ose-oauth-proxy-rhel9:v4.18
+        securityContext:
+          allowPrivilegeEscalation: false
+          readOnlyRootFilesystem: true
+          capabilities:
+            drop: ["ALL"]
+        livenessProbe:
+          httpGet: {path: /healthz, port: 8081}
+          initialDelaySeconds: 15
+          periodSeconds: 20
+        readinessProbe:
+          httpGet: {path: /readyz, port: 8081}
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        resources:
+          requests: {cpu: 10m, memory: 64Mi}
+          limits: {cpu: 200m, memory: 256Mi}

@@ -2,6 +2,8 @@
 
 Ao final, um namespace de teste terá entrada e saída isoladas por um perfil.
 
+Este guia instala pela linha de comando. Para instalar pelo console, siga [Instalar pelo catálogo](catalogo.md) e volte ao passo 2.
+
 ## Antes de começar
 
 - OpenShift 4.17 ou mais novo, com OVN-Kubernetes. A trava de NetworkPolicies usa ValidatingAdmissionPolicy, disponível a partir dessa versão.
@@ -10,10 +12,13 @@ Ao final, um namespace de teste terá entrada e saída isoladas por um perfil.
 - Uma StorageClass padrão no cluster, para o volume de 5 GiB da auditoria. Sem ela, [instale sem volume](configuracao.md#armazenamento).
 - Acesso do cluster a `ghcr.io`, de onde vem a imagem. Se ele não tiver, [gere a sua](#gerar-a-própria-imagem).
 
+> [!NOTE]
+> A descoberta de tráfego não faz parte deste guia. Ela precisa de outro operador, o [Network Observability](https://docs.redhat.com/pt-br/documentation/openshift_container_platform/4.22/html/network_observability/installing-network-observability-operators), e tem [instalação própria](descoberta.md#instalar).
+
 ## 1. Instale
 
 ```sh
-export IMG=ghcr.io/luizfao/netpol-operator:v0.4.0
+export IMG=ghcr.io/luizfao/netpol-operator:v0.5.0
 make deploy-openshift IMG=$IMG KUBECTL=oc
 oc -n netpol-operator-system rollout status deployment/netpol-operator-controller-manager
 ```
@@ -28,7 +33,7 @@ Se você está atualizando uma instalação sem volume, este passo cria um. Os r
 Só é necessário se o cluster não alcança o `ghcr.io` ou se você mudou o código. Precisa de Podman ou Docker e de um registry de onde o cluster possa baixar a imagem. O Go não é necessário: a compilação ocorre dentro do container.
 
 ```sh
-export IMG=quay.io/SEU_USUARIO/netpol-operator:v0.4.0
+export IMG=quay.io/SEU_USUARIO/netpol-operator:v0.5.0
 make docker-build docker-push IMG=$IMG CONTAINER_TOOL=podman
 make deploy-openshift IMG=$IMG KUBECTL=oc
 ```

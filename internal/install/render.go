@@ -1,0 +1,266 @@
+// Package install cria o operador e seus componentes na instalação pelo OLM, conforme as opções
+// do NetPolOperator. Ele roda em um pod próprio, com permissões separadas das do operador.
+package install
+
+import (
+	"bytes"
+	_ "embed"
+	"errors"
+	"fmt"
+	"io"
+	"slices"
+	"strings"
+
+	appsv1 "k8s.io/api/apps/v1"
+	corev1 "k8s.io/api/core/v1"
+	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/util/yaml"
+
+	"github.com/luizfao/netpol-operator/api/v1alpha1"
+)
+
+// manifests é a instalação completa, gerada de config/operand por "make operand".
+//
+//go:embed manifests.yaml
+var manifests string
+
+const (
+	// manifestNamespace é o namespace escrito nos manifestos, trocado pelo da instalação.
+	manifestNamespace = "netpol-operator-system"
+	operatorName      = "netpol-operator-controller-manager"
+	pvcName           = "netpol-operator-data"
+	routeName         = "netpol-operator-ui"
+	flowsName         = "netpol-operator-flows"
+	ovnBinding        = "netpol-operator-ovn-logs"
+	cookieSecret      = "netpol-operator-ui-cookie"
+	tokenSecret       = "netpol-operator-flows-token"
+	managerContainer  = "manager"
+	proxyContainer    = "oauth-proxy"
+	managedByLabel    = "app.kubernetes.io/managed-by"
+	managedBy         = "netpol-operator-installer"
+
+	kindDeployment         = "Deployment"
+	kindRoute              = "Route"
+	kindPVC                = "PersistentVolumeClaim"
+	kindPolicy             = "NetworkPolicy"
+	kindRoleBinding        = "RoleBinding"
+	kindClusterRoleBinding = "ClusterRoleBinding"
+	kindGuard              = "ValidatingAdmissionPolicy"
+	kindGuardBinding       = "ValidatingAdmissionPolicyBinding"
+)
+
+type component int
+
+const (
+	core component = iota
+	guard
+	webInterface
+	storage
+	auditWebhook
+	policyTests
+	effectiveness
+	discovery
+)
+
+// components diz a que opção pertence cada objeto dos manifestos. Um nome fora daqui é um erro,
+// para que um objeto novo não seja instalado sem se decidir se ele é opcional.
+var components = map[string]component{
+	operatorName: core,
+	"netpol-operator-controller-manager-metrics-service": core,
+	"netpol-operator-leader-election-rolebinding":        core,
+	"netpol-operator-manager-rolebinding":                core,
+	"netpol-operator-metrics-auth-rolebinding":           core,
+	"netpol-operator-ingress":                            core,
+	"netpol-operator-networkpolicy-guard":                guard,
+	routeName:                                            webInterface,
+	pvcName:                                              storage,
+	"netpol-operator-audit":                              auditWebhook,
+	"netpol-operator-tests":                              policyTests,
+	"netpol-operator-test-pods":                          policyTests,
+	"netpol-operator-test-monitoring":                    policyTests,
+	"netpol-operator-test-access":                        policyTests,
+	"netpol-operator-effectiveness":                      effectiveness,
+	"netpol-operator-namespace-annotation":               effectiveness,
+	ovnBinding:                                           effectiveness,
+	flowsName:                                            discovery,
+	"netpol-operator-discovery":                          discovery,
+}
+
+// order é a ordem de criação: as travas vêm antes das permissões que elas limitam, e o operador
+// vem por último. A remoção segue a ordem inversa.
+var order = []string{kindGuard, kindGuardBinding, "ServiceAccount", kindPolicy, "Service", kindRoute, kindPVC,
+	"ValidatingWebhookConfiguration", kindClusterRoleBinding, kindRoleBinding, kindDeployment}
+
+// Images são as imagens usadas pelo operador.
+type Images struct {
+	Manager, OAuthProxy string
+}
+
+// Plan é o que deve existir no cluster e o que as opções desligadas mandam retirar.
+type Plan struct {
+	Apply, Remove []*unstructured.Unstructured
+}
+
+// Render calcula o Plan de uma instalação.
+func Render(spec *v1alpha1.NetPolOperatorSpec, namespace string, images Images) (*Plan, error) {
+	enabled := map[component]bool{
+		core: true, guard: spec.NetworkPolicyGuard, webInterface: spec.WebInterface, storage: spec.Storage,
+		auditWebhook: spec.AuditWebhook, policyTests: spec.PolicyTests,
+		effectiveness: spec.EffectivenessPanel, discovery: spec.TrafficDiscovery,
+	}
+	objs, err := parse(strings.ReplaceAll(manifests, manifestNamespace, namespace))
+	if err != nil {
+		return nil, err
+	}
+	p := &Plan{}
+	for _, u := range objs {
+		c, known := components[u.GetName()]
+		if !known || !slices.Contains(order, u.GetKind()) {
+			return nil, fmt.Errorf("%s %s não tem componente definido", u.GetKind(), u.GetName())
+		}
+		if !enabled[c] {
+			if c != storage { // o volume tem a auditoria: só uma pessoa o apaga
+				p.Remove = append(p.Remove, u)
+			}
+			continue
+		}
+		if err := customize(u, spec, enabled, images); err != nil {
+			return nil, fmt.Errorf("%s %s: %w", u.GetKind(), u.GetName(), err)
+		}
+		labels := u.GetLabels()
+		if labels == nil {
+			labels = map[string]string{}
+		}
+		labels[managedByLabel] = managedBy
+		u.SetLabels(labels)
+		p.Apply = append(p.Apply, u)
+	}
+	rank := func(a, b *unstructured.Unstructured) int {
+		return slices.Index(order, a.GetKind()) - slices.Index(order, b.GetKind())
+	}
+	slices.SortStableFunc(p.Apply, rank)
+	slices.SortStableFunc(p.Remove, func(a, b *unstructured.Unstructured) int { return rank(b, a) })
+	return p, nil
+}
+
+// parse lê os manifestos, sem o que o próprio pacote do OLM entrega.
+func parse(raw string) ([]*unstructured.Unstructured, error) {
+	var out []*unstructured.Unstructured
+	dec := yaml.NewYAMLOrJSONDecoder(bytes.NewReader([]byte(raw)), 4096)
+	for {
+		u := &unstructured.Unstructured{}
+		if err := dec.Decode(u); errors.Is(err, io.EOF) {
+			return out, nil
+		} else if err != nil {
+			return nil, err
+		}
+		switch u.GetKind() {
+		case "", "Namespace", "CustomResourceDefinition", "ClusterRole", "Role":
+		default:
+			out = append(out, u)
+		}
+	}
+}
+
+func customize(u *unstructured.Unstructured, spec *v1alpha1.NetPolOperatorSpec, enabled map[component]bool, images Images) error {
+	switch u.GetKind() {
+	case kindRoleBinding:
+		// No pacote, as Roles são ClusterRoles (config/olm/roles).
+		return unstructured.SetNestedField(u.Object, "ClusterRole", "roleRef", "kind")
+	case "ServiceAccount":
+		if !enabled[webInterface] {
+			u.SetAnnotations(nil) // só o login da interface usa a anotação
+		}
+	case kindPVC:
+		if err := unstructured.SetNestedField(u.Object, spec.StorageSize, "spec", "resources", "requests", "storage"); err != nil {
+			return err
+		}
+		if spec.StorageClassName != "" {
+			return unstructured.SetNestedField(u.Object, spec.StorageClassName, "spec", "storageClassName")
+		}
+	case kindPolicy:
+		if u.GetName() == flowsName {
+			return setFlowsSource(u, spec.FlowCollectorNamespace)
+		}
+	case kindDeployment:
+		return customizeDeployment(u, spec, enabled, images)
+	}
+	return nil
+}
+
+func setFlowsSource(u *unstructured.Unstructured, namespace string) error {
+	if namespace == "" {
+		return errors.New("flowCollectorNamespace vazio") // um seletor vazio aceitaria qualquer namespace
+	}
+	return unstructured.SetNestedSlice(u.Object, []any{map[string]any{
+		"from": []any{map[string]any{"namespaceSelector": map[string]any{
+			"matchLabels": map[string]any{corev1.LabelMetadataName: namespace}}}},
+		"ports": []any{map[string]any{"protocol": "TCP", "port": int64(4318)}},
+	}}, "spec", "ingress")
+}
+
+// optional liga os argumentos, volumes e portas do Deployment à opção de que dependem.
+var optional = []struct {
+	component component
+	args      []string
+	volumes   []string
+	ports     []string
+}{
+	{webInterface, []string{"--ui-bind-address="}, []string{"ui-tls", "ui-cookie"}, nil},
+	{storage, []string{"--data-dir="}, []string{"data"}, nil},
+	{auditWebhook, []string{"--webhook-cert-path="}, []string{"audit-tls"}, nil},
+	{policyTests, []string{"--enable-policy-tests"}, nil, nil},
+	{effectiveness, []string{"--enable-effectiveness"}, nil, nil},
+	{discovery, []string{"--discovery-"}, []string{"discovery-tls", "discovery-token"}, []string{"flows"}},
+}
+
+func customizeDeployment(u *unstructured.Unstructured, spec *v1alpha1.NetPolOperatorSpec, enabled map[component]bool, images Images) error {
+	var d appsv1.Deployment
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructuredWithValidation(u.Object, &d, true); err != nil {
+		return err
+	}
+	pod := &d.Spec.Template.Spec
+	if !enabled[webInterface] {
+		pod.Containers = slices.DeleteFunc(pod.Containers, func(c corev1.Container) bool { return c.Name == proxyContainer })
+	}
+	for i := range pod.Containers {
+		c := &pod.Containers[i]
+		if c.Name == proxyContainer {
+			c.Image = images.OAuthProxy
+			if spec.OAuthProxyImage != "" {
+				c.Image = spec.OAuthProxyImage
+			}
+			continue
+		}
+		c.Image = images.Manager
+		c.Args = append(c.Args, fmt.Sprintf("--audit-retention-days=%d", spec.AuditRetentionDays))
+		if spec.DebugLogs {
+			c.Args = append(c.Args, "--zap-devel")
+		}
+		if spec.Resources != nil {
+			c.Resources = *spec.Resources
+		}
+	}
+	for _, o := range optional {
+		if enabled[o.component] {
+			continue
+		}
+		pod.Volumes = slices.DeleteFunc(pod.Volumes, func(v corev1.Volume) bool { return slices.Contains(o.volumes, v.Name) })
+		for i := range pod.Containers {
+			c := &pod.Containers[i]
+			c.VolumeMounts = slices.DeleteFunc(c.VolumeMounts, func(m corev1.VolumeMount) bool { return slices.Contains(o.volumes, m.Name) })
+			c.Ports = slices.DeleteFunc(c.Ports, func(p corev1.ContainerPort) bool { return slices.Contains(o.ports, p.Name) })
+			c.Args = slices.DeleteFunc(c.Args, func(a string) bool {
+				return slices.ContainsFunc(o.args, func(prefix string) bool { return strings.HasPrefix(a, prefix) })
+			})
+		}
+	}
+	obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&d)
+	if err != nil {
+		return err
+	}
+	delete(obj, "status")
+	u.Object = obj
+	return nil
+}

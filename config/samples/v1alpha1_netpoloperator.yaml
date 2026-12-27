@@ -1,0 +1,16 @@
+apiVersion: netpol.luizfao.github.io/v1alpha1
+kind: NetPolOperator
+metadata:
+  name: cluster
+spec:
+  networkPolicyGuard: true
+  webInterface: true
+  storage: true
+  storageSize: "5Gi"
+  auditWebhook: true
+  auditRetentionDays: 365
+  policyTests: true
+  effectivenessPanel: true
+  trafficDiscovery: false
+  flowCollectorNamespace: "netobserv"
+  debugLogs: false
