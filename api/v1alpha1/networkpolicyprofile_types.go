@@ -46,7 +46,7 @@ type ClusterEgressType string
 
 const (
 	// EgressExternalNetworks libera 0.0.0.0/0 menos o próprio cluster: redes de pods, Services
-	// e nós, VIPs e endpoints da API.
+	// e nós, VIPs e endpoints da API. A porta da API fica fechada em qualquer IP.
 	EgressExternalNetworks ClusterEgressType = "ExternalNetworks"
 	// EgressRoutes libera o router (rotas *.apps) nas portas 80 e 443.
 	EgressRoutes ClusterEgressType = "Routes"
@@ -75,7 +75,7 @@ type ClusterEgress struct {
 	// +optional
 	NodeMatch NodeMatch `json:"nodeMatch,omitempty"`
 
-	// IPs ou redes IPv4 que o operador não consegue descobrir, como o IP público da API.
+	// IPs ou redes IPv4 que o operador não consegue descobrir, como um balanceador na frente dos nós.
 	// Em ExternalNetworks são bloqueados; em Routes e APIServer são liberados.
 	// +kubebuilder:validation:MaxItems=100
 	// +listType=set

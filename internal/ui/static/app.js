@@ -42,7 +42,7 @@ const EGRESS = {
   same: ['Pods do mesmo namespace', () => ({ to: [{ podSelector: {} }] })],
 };
 const CLUSTER_EGRESS = {
-  ExternalNetworks: ['Redes externas', 'Tudo fora do cluster. Bloqueia pods, Services, nós e API; o operador calcula os IPs.'],
+  ExternalNetworks: ['Redes externas', 'Tudo fora do cluster. Bloqueia pods, Services, nós e API; o operador calcula os IPs e fecha a porta da API em qualquer endereço.'],
   Routes: ['Rotas do cluster (80 e 443)', 'Acesso às rotas *.apps pelo router; o operador calcula os IPs.'],
   APIServer: ['API do cluster', 'Só para aplicações que falam com a API do Kubernetes; o operador calcula os IPs.'],
 };
@@ -296,7 +296,7 @@ function viewCluster() {
       ['API: endpoints', show(f.apiEndpoints)], ['API: VIP', show(f.apiVIPs)], ['API: nome resolve para', show(f.apiResolved)],
       ['Rotas: VIP', show(f.ingressVIPs)], ['Rotas: nome resolve para', show(f.appsResolved)], ['Publicação do router', f.routerPublish || '—'],
     ])),
-    card('Nós', {}, table({ label: 'Nós', columns: [{ title: 'Nome', sort: (n) => n.name }, 'IPs', 'Papéis'], items: () => f.nodes, row: (n) => [resource('N', n.name), show(n.ips), show(n.roles)] })),
+    card('Nós', {}, table({ label: 'Nós', columns: [{ title: 'Nome', sort: (n) => n.name }, 'IPs', 'Papéis'], items: () => f.nodes, row: (n) => [resource('N', n.name), show([...n.ips, ...(n.externalIPs ?? [])]), show(n.roles)] })),
     card('Services', {}, toolbar(search('Filtrar por namespace ou nome', (v) => { filter = v; services.draw(); })), services));
 }
 
@@ -412,7 +412,7 @@ function policyCard(pol, index, changed) {
     c.type === 'ExternalNetworks' && check('Bloquear só os IPs dos nós (há bancos ou serviços na mesma rede)', { checked: c.nodeMatch === 'Individual', onchange: (e) => { c.nodeMatch = e.target.checked ? 'Individual' : 'MachineNetwork'; changed(); } }),
     control(h('input', {
       'aria-label': 'IPs adicionais', value: (c.additionalCIDRs ?? []).join(', '),
-      placeholder: c.type === 'ExternalNetworks' ? 'IPs a bloquear também, como o IP público da API' : 'IPs a liberar também',
+      placeholder: c.type === 'ExternalNetworks' ? 'IPs a bloquear também' : 'IPs a liberar também',
       oninput: (e) => { const l = splitList(e.target.value); c.additionalCIDRs = l.length ? l : undefined; changed(); },
     })))));
   const missing = Object.keys(CLUSTER_EGRESS).filter((t) => !(pol.clusterEgress ?? []).some((c) => c.type === t));
