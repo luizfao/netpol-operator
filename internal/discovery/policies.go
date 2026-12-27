@@ -41,6 +41,7 @@ const (
 	labelHostNetwork = "policy-group.network.openshift.io/host-network"
 	maxTemplates     = 100 // limite do CRD
 	manyClients      = 50
+	dnsNamespace     = "openshift-dns"
 )
 
 // Row é uma conexão pronta para a tela.
@@ -121,7 +122,7 @@ func (c *Collection) View(facts *cluster.Facts) *View {
 			cmp.Compare(a.Class, b.Class), cmp.Compare(a.Peer.key(), b.Peer.key()), cmp.Compare(a.ID, b.ID))
 	})
 	for n := range c.Names {
-		if !named[n] {
+		if !named[n] && !cutFrom(n, facts.AppsDomain) {
 			v.UnmatchedNames = append(v.UnmatchedNames, n)
 		}
 	}
@@ -227,6 +228,7 @@ func (c *Collection) Profile(facts *cluster.Facts, ids []string) (p *v1alpha1.Ne
 	groups := map[string]*v1alpha1.PolicyTemplate{}
 	names := map[string]Workload{}
 	clients := map[string]int{}
+	nameless := map[string][]string{}
 	for _, id := range slices.Compact(slices.Sorted(slices.Values(ids))) {
 		r, ok := rows[id]
 		if !ok {
@@ -257,10 +259,19 @@ func (c *Collection) Profile(facts *cluster.Facts, ids []string) (p *v1alpha1.Ne
 				"liberados os IPs dos endpoints dele, definidos por quem administra esse namespace: %s.",
 				r.Local.Name, r.Peer.Namespace, r.Peer.Name, strings.Join(r.addrs, ", ")))
 		}
+		if r.Class == ClassExternal && r.Direction == Egress && len(r.Names) == 0 {
+			nameless[r.Local.Name] = append(nameless[r.Local.Name], r.Peer.Name)
+		}
 		if r.Class == ClassExternal && len(r.Names) > 0 {
 			notes = append(notes, fmt.Sprintf("%s acessa %s pelo IP %s. NetworkPolicy não aceita nomes: se o IP mudar, "+
 				"o acesso será bloqueado.", r.Local.Name, strings.Join(r.Names, ", "), r.Peer.Name))
 		}
+	}
+	for name, ips := range nameless {
+		slices.Sort(ips)
+		ips = slices.Compact(ips)
+		notes = append(notes, fmt.Sprintf("%s acessa IPs externos cujo nome DNS não é conhecido: %s. Confira de quem são. "+
+			"Se o serviço trocar de IP, o acesso será bloqueado.", name, strings.Join(ips, ", ")))
 	}
 	for name, n := range clients {
 		if n > manyClients {
@@ -335,24 +346,30 @@ func (c *Collection) add(t *v1alpha1.PolicyTemplate, r *Row, facts *cluster.Fact
 		return fmt.Errorf("%w: não há como expressar a conexão de %s com %s", ErrInvalid, r.Local.Name, r.Peer.Name)
 	}
 	proto, port := r.Protocol, intstr.FromInt32(r.port)
-	np := networkingv1.NetworkPolicyPort{Protocol: &proto, Port: &port}
+	ports := []networkingv1.NetworkPolicyPort{{Protocol: &proto, Port: &port}}
+	if r.Direction == Egress && r.Class == ClassPod && r.Peer.Namespace == dnsNamespace && proto == corev1.ProtocolUDP {
+		// O DNS do cluster passa para TCP, na mesma porta, quando a resposta não cabe em UDP. Isso é
+		// raro demais para depender de a coleta ter visto.
+		tcp := corev1.ProtocolTCP
+		ports = append(ports, networkingv1.NetworkPolicyPort{Protocol: &tcp, Port: &port})
+	}
 	if r.Direction == Ingress {
 		for i := range t.Spec.Ingress {
 			if same(t.Spec.Ingress[i].From, peers) {
-				t.Spec.Ingress[i].Ports = addPort(t.Spec.Ingress[i].Ports, np)
+				t.Spec.Ingress[i].Ports = addPorts(t.Spec.Ingress[i].Ports, ports)
 				return nil
 			}
 		}
-		t.Spec.Ingress = append(t.Spec.Ingress, networkingv1.NetworkPolicyIngressRule{From: peers, Ports: []networkingv1.NetworkPolicyPort{np}})
+		t.Spec.Ingress = append(t.Spec.Ingress, networkingv1.NetworkPolicyIngressRule{From: peers, Ports: ports})
 		return nil
 	}
 	for i := range t.Spec.Egress {
 		if same(t.Spec.Egress[i].To, peers) {
-			t.Spec.Egress[i].Ports = addPort(t.Spec.Egress[i].Ports, np)
+			t.Spec.Egress[i].Ports = addPorts(t.Spec.Egress[i].Ports, ports)
 			return nil
 		}
 	}
-	t.Spec.Egress = append(t.Spec.Egress, networkingv1.NetworkPolicyEgressRule{To: peers, Ports: []networkingv1.NetworkPolicyPort{np}})
+	t.Spec.Egress = append(t.Spec.Egress, networkingv1.NetworkPolicyEgressRule{To: peers, Ports: ports})
 	return nil
 }
 
@@ -362,13 +379,15 @@ func same(a, b []networkingv1.NetworkPolicyPeer) bool {
 	return string(x) == string(y)
 }
 
-func addPort(list []networkingv1.NetworkPolicyPort, p networkingv1.NetworkPolicyPort) []networkingv1.NetworkPolicyPort {
-	if slices.ContainsFunc(list, func(have networkingv1.NetworkPolicyPort) bool {
-		return *have.Port == *p.Port && *have.Protocol == *p.Protocol
-	}) {
-		return list
+func addPorts(list, more []networkingv1.NetworkPolicyPort) []networkingv1.NetworkPolicyPort {
+	for _, p := range more {
+		if !slices.ContainsFunc(list, func(have networkingv1.NetworkPolicyPort) bool {
+			return *have.Port == *p.Port && *have.Protocol == *p.Protocol
+		}) {
+			list = append(list, p)
+		}
 	}
-	return append(list, p)
+	return list
 }
 
 // profileName cabe no limite de 63 caracteres sem que dois namespaces longos colidam.

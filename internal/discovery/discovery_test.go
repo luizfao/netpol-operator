@@ -421,9 +421,51 @@ func TestReceiver(t *testing.T) {
 
 func TestUsableName(t *testing.T) {
 	for in, want := range map[string]bool{"api.example.com.": true, "pg.banco.svc.cluster.local": false, "localhost": false,
-		"<img src=x>.com": false, "a..b": false, "5.2.0.192.in-addr.arpa": false, "_sip._tcp.example.com": true} {
+		"<img src=x>.com": false, "cloudresourcemanager": true, "kubernetes.default.svc.cluster": false, "a..b": false, "5.2.0.192.in-addr.arpa": false, "_sip._tcp.example.com": true} {
 		if _, ok := usableName(in); ok != want {
 			t.Errorf("%s: %v", in, ok)
+		}
+	}
+}
+
+// Achados do teste em OpenShift real, na 0.4.0.
+func TestRealClusterFindings(t *testing.T) {
+	m, _ := manager(t)
+	ctx := context.Background()
+	lab := *facts
+	lab.AppsDomain = "apps.lab.example"
+	must(t, m.Begin("loja", "ana", time.Hour, false))
+	dnsPod := end("10.128.0.53", 5353, "Pod", "openshift-dns", "dns-1", "dns-default")
+	m.Pods = fake.NewClientBuilder().WithObjects(pod("loja", "web-1", map[string]string{"app": "web"}),
+		pod("openshift-dns", "dns-1", map[string]string{"dns": "default", "rht.comp_ver": "8.6.3", "rht.prod_ver": "2026-Q3"})).Build()
+	in := append(both(web(40001), end("203.0.113.9", 443, "", "", "", "")),
+		Flow{Src: web(40002), Dst: dnsPod, Protocol: corev1.ProtocolUDP})
+	for _, n := range []string{"cloudresourcemanager", "kubernetes.default.svc.cluster", "loja.apps", "web.apps.lab"} {
+		in = append(in, Flow{Src: dnsPod, Dst: web(40002), Protocol: corev1.ProtocolUDP, DNSName: n})
+	}
+	m.Ingest(in)
+	must(t, m.lookupTargets(ctx))
+	c, _, _ := m.Snapshot("loja", -1)
+	v := c.View(&lab)
+	if len(v.UnmatchedNames) != 1 || v.UnmatchedNames[0] != "cloudresourcemanager" {
+		t.Errorf("nomes sem IP: %v", v.UnmatchedNames)
+	}
+	var ids []string
+	for _, r := range v.Rows {
+		ids = append(ids, r.ID)
+	}
+	p, notes, err := c.Profile(&lab, ids)
+	must(t, err)
+	if len(notes) != 1 || !strings.Contains(notes[0], "203.0.113.9") {
+		t.Errorf("falta o aviso do IP sem nome: %v", notes)
+	}
+	doc, _ := yaml.Marshal(p.Spec.Policies[1])
+	if strings.Contains(string(doc), "rht.") {
+		t.Errorf("label com versão no seletor:\n%s", doc)
+	}
+	for _, e := range p.Spec.Policies[1].Spec.Egress {
+		if e.To[0].PodSelector != nil && (len(e.Ports) != 2 || *e.Ports[1].Protocol != corev1.ProtocolTCP || e.Ports[1].Port.IntValue() != 5353) {
+			t.Errorf("DNS sem TCP:\n%s", doc)
 		}
 	}
 }

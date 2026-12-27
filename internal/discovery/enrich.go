@@ -196,6 +196,7 @@ func stableLabels(in map[string]string) map[string]string {
 			"apps.kubernetes.io/pod-index", "controller-uid", "job-name", "deployment", "deploymentconfig-hash",
 			"app.kubernetes.io/version", "helm.sh/chart", "version", "security.istio.io/tlsMode",
 			"service.istio.io/canonical-revision",
+			"rht.comp_ver", "rht.prod_ver", "app.openshift.io/runtime-version", // produtos da Red Hat
 		}, k)
 	})
 	// O console do OpenShift identifica a aplicação por "deployment", mas em um DeploymentConfig
@@ -261,6 +262,9 @@ func (m *Manager) resolveNames(ctx context.Context) error {
 		}
 		var names []string
 		for name := range c.Names {
+			if !strings.Contains(name, ".") {
+				continue // cortado pela fonte: não há o que resolver
+			}
 			if seen[name] = m.looked[name]; !m.clock().Before(seen[name].Add(namesEvery)) {
 				names = append(names, name)
 			}
