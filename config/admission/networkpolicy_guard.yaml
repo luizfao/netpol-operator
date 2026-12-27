@@ -36,12 +36,12 @@ spec:
     expression: >-
       oldObject != null && (
       oldObject.metadata.?labels['app.kubernetes.io/managed-by'].orValue('') == 'netpol-operator' ||
-      oldObject.metadata.?ownerReferences.orValue([]).exists(r, r.apiVersion.startsWith('netpol.luizfao.github.io/')))
+      oldObject.metadata.?ownerReferences.orValue([]).exists(r, r.kind == 'NetworkPolicyProfile' && r.apiVersion.startsWith('netpol.luizfao.github.io/')))
   - name: ficaDoOperador
     expression: >-
       object != null && (
       object.metadata.?labels['app.kubernetes.io/managed-by'].orValue('') == 'netpol-operator' ||
-      object.metadata.?ownerReferences.orValue([]).exists(r, r.apiVersion.startsWith('netpol.luizfao.github.io/')))
+      object.metadata.?ownerReferences.orValue([]).exists(r, r.kind == 'NetworkPolicyProfile' && r.apiVersion.startsWith('netpol.luizfao.github.io/')))
   validations:
   - expression: variables.editaPerfis || !(variables.eraDoOperador || variables.ficaDoOperador)
     reason: Forbidden

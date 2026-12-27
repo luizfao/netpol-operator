@@ -1,0 +1,9 @@
+apiVersion: netpol.luizfao.github.io/v1alpha1
+kind: NetworkPolicyTest
+metadata:
+  name: exemplo
+  namespace: teste-netpol
+spec:
+  destinations:
+  - host: registry.redhat.io
+    port: 443

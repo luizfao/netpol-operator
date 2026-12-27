@@ -33,7 +33,8 @@ O que ele faz além de copiar policies:
 
 | Para | Leia |
 |---|---|
-| Instalar e aplicar o primeiro perfil | [Quickstart](docs/quickstart.md) |
+| Instalar pela tela de operadores do OpenShift | [Instalar pelo catálogo](docs/catalogo.md) |
+| Instalar pela linha de comando e aplicar o primeiro perfil | [Quickstart](docs/quickstart.md) |
 | Criar perfis, usar a interface e resolver problemas | [Guia de uso](docs/uso.md) |
 | Consultar os campos do perfil, permissões e opções de instalação | [Configuração](docs/configuracao.md) |
 | Descobrir o tráfego de um namespace e gerar as policies | [Descoberta de tráfego](docs/descoberta.md) |
@@ -43,9 +44,13 @@ O que ele faz além de copiar policies:
 | Proteger a instalação e conhecer os limites | [Segurança](docs/seguranca.md) |
 | Alterar o código | [Desenvolvimento](docs/desenvolvimento.md) |
 
+## Outros operadores
+
+Só a [descoberta de tráfego](docs/descoberta.md), que é opcional, precisa de outro operador: o [Network Observability](https://docs.redhat.com/pt-br/documentation/openshift_container_platform/4.22/html/network_observability/installing-network-observability-operators), da Red Hat. Todo o resto funciona sem ele.
+
 ## Situação
 
-Versão 0.4.2, API `v1alpha1`: os campos ainda podem mudar. O que mudou em cada versão está em [Versões](CHANGELOG.md).
+Versão 0.5.0, API `v1alpha1`: os campos ainda podem mudar. O que mudou em cada versão está em [Versões](CHANGELOG.md).
 
 O operador foi testado no OpenShift 4.20.49, com OVN-Kubernetes: isolamento, interface, auditoria, monitoramento dos bloqueios (versão 0.4.0) e [descoberta de tráfego](docs/descoberta.md). Ainda **não foi testado** aplicando policies em namespaces de sistema nem em outras versões do OpenShift. Comece com perfis em `DryRun`.
 

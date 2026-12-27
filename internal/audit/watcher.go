@@ -15,13 +15,14 @@ import (
 	"github.com/luizfao/netpol-operator/api/v1alpha1"
 )
 
-// +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingadmissionpolicies;validatingadmissionpolicybindings,resourceNames=netpol-operator-networkpolicy-guard;netpol-operator-test-pods;netpol-operator-test-monitoring;netpol-operator-namespace-annotation,verbs=get
+// +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingadmissionpolicies;validatingadmissionpolicybindings,resourceNames=netpol-operator-networkpolicy-guard;netpol-operator-test-pods;netpol-operator-test-monitoring;netpol-operator-test-access;netpol-operator-namespace-annotation,verbs=get
 // +kubebuilder:rbac:groups=admissionregistration.k8s.io,resources=validatingwebhookconfigurations,resourceNames=netpol-operator-audit,verbs=get
 
 const (
 	guardName   = "netpol-operator-networkpolicy-guard"
 	podGuard    = "netpol-operator-test-pods"
 	testGuard   = "netpol-operator-test-monitoring"
+	accessGuard = "netpol-operator-test-access"
 	nsGuard     = "netpol-operator-namespace-annotation"
 	webhookName = "netpol-operator-audit"
 )
@@ -178,6 +179,8 @@ func (w *Watcher) observe(ctx context.Context, known map[string]string) (map[str
 		&admissionv1.ValidatingAdmissionPolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: podGuard}},
 		&admissionv1.ValidatingAdmissionPolicy{ObjectMeta: metav1.ObjectMeta{Name: testGuard}},
 		&admissionv1.ValidatingAdmissionPolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: testGuard}},
+		&admissionv1.ValidatingAdmissionPolicy{ObjectMeta: metav1.ObjectMeta{Name: accessGuard}},
+		&admissionv1.ValidatingAdmissionPolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: accessGuard}},
 		&admissionv1.ValidatingAdmissionPolicy{ObjectMeta: metav1.ObjectMeta{Name: nsGuard}},
 		&admissionv1.ValidatingAdmissionPolicyBinding{ObjectMeta: metav1.ObjectMeta{Name: nsGuard}},
 		&admissionv1.ValidatingWebhookConfiguration{ObjectMeta: metav1.ObjectMeta{Name: webhookName}},

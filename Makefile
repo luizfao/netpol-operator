@@ -3,7 +3,7 @@
 # To re-generate a bundle for another specific version without changing the standard setup, you can:
 # - use the VERSION as arg of the bundle target (e.g make bundle VERSION=0.0.2)
 # - use environment variables to overwrite this value (e.g export VERSION=0.0.2)
-VERSION ?= 0.4.2
+VERSION ?= 0.5.0
 
 # CHANNELS define the bundle channels used in the bundle.
 # Add a new line here if you would like to change its default config. (E.g CHANNELS = "candidate,fast,stable")
@@ -28,8 +28,8 @@ BUNDLE_METADATA_OPTS ?= $(BUNDLE_CHANNELS) $(BUNDLE_DEFAULT_CHANNEL)
 # This variable is used to construct full image tags for bundle and catalog images.
 #
 # For example, running 'make bundle-build bundle-push catalog-build catalog-push' will build and push both
-# netpol.luizfao.github.io/netpol-operator-bundle:$VERSION and netpol.luizfao.github.io/netpol-operator-catalog:$VERSION.
-IMAGE_TAG_BASE ?= netpol.luizfao.github.io/netpol-operator
+# ghcr.io/luizfao/netpol-operator-bundle:v$VERSION and ghcr.io/luizfao/netpol-operator-catalog:v$VERSION.
+IMAGE_TAG_BASE ?= ghcr.io/luizfao/netpol-operator
 
 # BUNDLE_IMG defines the image:tag used for the bundle.
 # You can use it as an arg. (E.g make bundle-build BUNDLE_IMG=<some-registry>/<project-name-bundle>:<tag>)
@@ -90,6 +90,11 @@ help: ## Display this help.
 .PHONY: manifests
 manifests: controller-gen ## Generate WebhookConfiguration, ClusterRole and CustomResourceDefinition objects.
 	$(CONTROLLER_GEN) rbac:roleName=manager-role crd webhook paths="./..." output:crd:artifacts:config=config/crd/bases
+	$(MAKE) operand
+
+.PHONY: operand
+operand: kustomize ## Regenerate the manifests embedded in the OLM installer.
+	$(KUSTOMIZE) build config/operand > internal/install/manifests.yaml
 
 .PHONY: generate
 generate: controller-gen ## Generate code containing DeepCopy, DeepCopyInto, and DeepCopyObject method implementations.
@@ -351,12 +356,15 @@ OPERATOR_SDK = $(shell which operator-sdk)
 endif
 endif
 
+# Gera o pacote do OLM em bundle/, que não vai para o git. IMG é a imagem da versão, de preferência
+# por digest.
 .PHONY: bundle
-bundle: manifests kustomize operator-sdk ## Generate bundle manifests and metadata, then validate generated files.
-	$(OPERATOR_SDK) generate kustomize manifests -q
-	cd config/manager && $(KUSTOMIZE) edit set image controller=$(IMG)
-	$(KUSTOMIZE) build config/manifests | $(OPERATOR_SDK) generate bundle $(BUNDLE_GEN_FLAGS)
-	$(OPERATOR_SDK) bundle validate ./bundle
+bundle: manifests kustomize operator-sdk ## Generate the OLM bundle for IMG, then validate it.
+	rm -rf bundle bundle.Dockerfile
+	$(KUSTOMIZE) build --load-restrictor LoadRestrictionsNone config/manifests | sed "s#controller:latest#$(IMG)#" | \
+		$(OPERATOR_SDK) generate bundle $(BUNDLE_GEN_FLAGS)
+	sed -i.bak '/scorecard/d' bundle.Dockerfile && rm bundle.Dockerfile.bak
+	$(OPERATOR_SDK) bundle validate ./bundle --select-optional suite=operatorframework
 
 .PHONY: bundle-build
 bundle-build: ## Build the bundle image.
@@ -383,24 +391,26 @@ OPM = $(shell which opm)
 endif
 endif
 
-# A comma-separated list of bundle images (e.g. make catalog-build BUNDLE_IMGS=example.com/operator-bundle:v0.1.0,example.com/operator-bundle:v0.2.0).
-# These images MUST exist in a registry and be pull-able.
-BUNDLE_IMGS ?= $(BUNDLE_IMG)
-
-# The image tag given to the resulting catalog image (e.g. make catalog-build CATALOG_IMG=example.com/operator-catalog:v0.2.0).
+# Imagem do catálogo, que o cluster lê para mostrar o operador na tela de operadores.
 CATALOG_IMG ?= $(IMAGE_TAG_BASE)-catalog:v$(VERSION)
 
-# Set CATALOG_BASE_IMG to an existing catalog image tag to add $BUNDLE_IMGS to that image.
-ifneq ($(origin CATALOG_BASE_IMG), undefined)
-FROM_INDEX_OPT := --from-index $(CATALOG_BASE_IMG)
-endif
+# catalog/template.yaml lista as versões publicadas e a ordem de atualização. O opm baixa o pacote
+# de cada uma. BUNDLE_REF troca o da versão atual, por exemplo por um digest; OPM_FLAGS=--use-http
+# serve para um registry local, sem TLS.
+BUNDLE_REF ?= $(BUNDLE_IMG)
+.PHONY: catalog
+catalog: opm ## Render the file-based catalog from catalog/template.yaml.
+	grep -q 'image: $(BUNDLE_IMG)$$' catalog/template.yaml || \
+		{ echo "Inclua a versão $(VERSION) em catalog/template.yaml." >&2; exit 1; }
+	rm -rf catalog/configs && mkdir -p catalog/configs/netpol-operator
+	sed 's#image: $(BUNDLE_IMG)$$#image: $(BUNDLE_REF)#' catalog/template.yaml > catalog/configs/template.yaml
+	$(OPM) alpha render-template basic $(OPM_FLAGS) -o yaml catalog/configs/template.yaml > catalog/configs/netpol-operator/catalog.yaml
+	rm catalog/configs/template.yaml
+	$(OPM) validate catalog/configs
 
-# Build a catalog image by adding bundle images to an empty catalog using the operator package manager tool, 'opm'.
-# This recipe invokes 'opm' in 'semver' bundle add mode. For more information on add modes, see:
-# https://github.com/operator-framework/community-operators/blob/7f1438c/docs/packaging-operator.md#updating-your-existing-operator
 .PHONY: catalog-build
-catalog-build: opm ## Build a catalog image.
-	$(OPM) index add --container-tool $(CONTAINER_TOOL) --mode semver --tag $(CATALOG_IMG) --bundles $(BUNDLE_IMGS) $(FROM_INDEX_OPT)
+catalog-build: ## Build the catalog image from catalog/configs.
+	$(CONTAINER_TOOL) build -f catalog/Dockerfile -t $(CATALOG_IMG) catalog
 
 # Push the catalog image.
 .PHONY: catalog-push

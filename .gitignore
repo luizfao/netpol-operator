@@ -5,6 +5,10 @@
 *.so
 *.dylib
 bin/*
+/bundle/
+/bundle.Dockerfile
+/catalog/configs/
+/catalog/opm
 Dockerfile.cross
 
 # Test binary, built with `go test -c`

@@ -55,6 +55,7 @@ import (
 	"github.com/luizfao/netpol-operator/internal/controller"
 	"github.com/luizfao/netpol-operator/internal/discovery"
 	"github.com/luizfao/netpol-operator/internal/effectiveness"
+	"github.com/luizfao/netpol-operator/internal/install"
 	"github.com/luizfao/netpol-operator/internal/nettest"
 	"github.com/luizfao/netpol-operator/internal/ui"
 	// +kubebuilder:scaffold:imports
@@ -76,6 +77,13 @@ func init() {
 func main() {
 	if len(os.Args) > 1 && os.Args[1] == nettest.Command {
 		if err := nettest.Main(os.Args[2:]); err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(os.Args) > 1 && os.Args[1] == install.Command {
+		if err := install.Main(os.Args[2:]); err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			os.Exit(1)
 		}

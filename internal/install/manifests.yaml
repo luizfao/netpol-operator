@@ -1,0 +1,2063 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: netpol-operator
+    control-plane: controller-manager
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+  name: netpol-operator-system
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: networkpolicyprofiles.netpol.luizfao.github.io
+spec:
+  group: netpol.luizfao.github.io
+  names:
+    kind: NetworkPolicyProfile
+    listKind: NetworkPolicyProfileList
+    plural: networkpolicyprofiles
+    shortNames:
+    - npp
+    singular: networkpolicyprofile
+  scope: Cluster
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .spec.mode
+      name: Modo
+      type: string
+    - jsonPath: .status.matchedNamespaces
+      name: Namespaces
+      type: integer
+    - jsonPath: .status.appliedNamespaces
+      name: Aplicados
+      type: integer
+    - jsonPath: .status.conditions[?(@.type=="Ready")].status
+      name: Pronto
+      type: string
+    - jsonPath: .metadata.creationTimestamp
+      name: Idade
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: NetworkPolicyProfile é um conjunto de NetworkPolicies aplicado
+          aos namespaces que ele escolhe.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            description: NetworkPolicyProfileSpec descreve o perfil.
+            properties:
+              allowedSystemNamespaces:
+                description: |-
+                  Namespaces de sistema (default, openshift, kube-*, openshift-* e o do próprio operador)
+                  em que este perfil pode atuar, além de serem escolhidos em namespaces ou pela anotação.
+                  Aceita nomes exatos ou padrões com "*" em qualquer posição. Fora desta lista, nada é criado neles.
+                items:
+                  maxLength: 63
+                  pattern: ^[a-z0-9*]([-a-z0-9*]*[a-z0-9*])?$
+                  type: string
+                type: array
+                x-kubernetes-list-type: set
+              annotation:
+                description: |-
+                  Ativa o perfil também nos namespaces que tiverem esta anotação. Ausente, a anotação
+                  não tem efeito; "annotation: {}" usa a chave e o valor padrão.
+                properties:
+                  key:
+                    default: netpol.luizfao.github.io/profile
+                    description: Chave da anotação.
+                    maxLength: 316
+                    minLength: 1
+                    type: string
+                  value:
+                    description: |-
+                      Valor esperado. Vazio significa o nome do perfil.
+                      Na anotação do namespace é possível listar vários valores separados por vírgula.
+                    maxLength: 253
+                    pattern: ^[^,\s]*$
+                    type: string
+                type: object
+              description:
+                description: Descrição livre, mostrada na interface.
+                type: string
+              mode:
+                default: Enforce
+                description: Enforce aplica as policies; DryRun só relata no status
+                  o que seria feito.
+                enum:
+                - Enforce
+                - DryRun
+                type: string
+              namespaces:
+                description: |-
+                  Namespaces em que o perfil vale: nomes exatos ou padrões com "*" em
+                  qualquer posição, como "loja-*" ou "app-*-xyz".
+                  "*" sozinho vale para todos os que não são de sistema.
+                items:
+                  maxLength: 63
+                  pattern: ^[a-z0-9*]([-a-z0-9*]*[a-z0-9*])?$
+                  type: string
+                maxItems: 1000
+                type: array
+                x-kubernetes-list-type: set
+              policies:
+                description: NetworkPolicies do perfil.
+                items:
+                  description: PolicyTemplate é uma NetworkPolicy que será criada
+                    em cada namespace do perfil.
+                  properties:
+                    clusterEgress:
+                      description: |-
+                        Regras de saída somadas a spec.egress com os IPs descobertos neste cluster.
+                        O operador as recalcula quando os nós ou os endereços mudam. Exige Egress em spec.policyTypes.
+                      items:
+                        description: ClusterEgress é uma regra de saída calculada
+                          com os IPs do cluster em que o operador roda.
+                        properties:
+                          additionalCIDRs:
+                            description: |-
+                              IPs ou redes IPv4 que o operador não consegue descobrir, como um balanceador na frente dos nós.
+                              Em ExternalNetworks são bloqueados; em Routes e APIServer são liberados.
+                            items:
+                              type: string
+                            maxItems: 100
+                            type: array
+                            x-kubernetes-list-type: set
+                          nodeMatch:
+                            default: MachineNetwork
+                            description: |-
+                              Só para ExternalNetworks. MachineNetwork bloqueia a rede dos nós inteira, inclusive nós
+                              futuros. Use Individual quando houver bancos ou outros serviços nessa mesma rede.
+                            enum:
+                            - MachineNetwork
+                            - Individual
+                            type: string
+                          type:
+                            description: ClusterEgressType é um destino cujos IPs
+                              o operador descobre em cada cluster.
+                            enum:
+                            - ExternalNetworks
+                            - Routes
+                            - APIServer
+                            type: string
+                        required:
+                        - type
+                        type: object
+                      maxItems: 3
+                      type: array
+                      x-kubernetes-list-map-keys:
+                      - type
+                      x-kubernetes-list-type: map
+                    name:
+                      description: Nome da policy dentro do perfil. No namespace,
+                        o objeto se chama <perfil>.<nome>.
+                      maxLength: 63
+                      pattern: ^[a-z0-9]([-a-z0-9]*[a-z0-9])?$
+                      type: string
+                    spec:
+                      description: Especificação padrão de NetworkPolicy do Kubernetes.
+                      properties:
+                        egress:
+                          description: |-
+                            egress is a list of egress rules to be applied to the selected pods. Outgoing traffic
+                            is allowed if there are no NetworkPolicies selecting the pod (and cluster policy
+                            otherwise allows the traffic), OR if the traffic matches at least one egress rule
+                            across all of the NetworkPolicy objects whose podSelector matches the pod. If
+                            this field is empty then this NetworkPolicy limits all outgoing traffic (and serves
+                            solely to ensure that the pods it selects are isolated by default).
+                            This field is beta-level in 1.8
+                          items:
+                            description: |-
+                              NetworkPolicyEgressRule describes a particular set of traffic that is allowed out of pods
+                              matched by a NetworkPolicySpec's podSelector. The traffic must match both ports and to.
+                              This type is beta-level in 1.8
+                            properties:
+                              ports:
+                                description: |-
+                                  ports is a list of destination ports for outgoing traffic.
+                                  Each item in this list is combined using a logical OR. If this field is
+                                  empty or missing, this rule matches all ports (traffic not restricted by port).
+                                  If this field is present and contains at least one item, then this rule allows
+                                  traffic only if the traffic matches at least one port in the list.
+                                items:
+                                  description: NetworkPolicyPort describes a port
+                                    to allow traffic on
+                                  properties:
+                                    endPort:
+                                      description: |-
+                                        endPort indicates that the range of ports from port to endPort if set, inclusive,
+                                        should be allowed by the policy. This field cannot be defined if the port field
+                                        is not defined or if the port field is defined as a named (string) port.
+                                        The endPort must be equal or greater than port.
+                                      format: int32
+                                      type: integer
+                                    port:
+                                      anyOf:
+                                      - type: integer
+                                      - type: string
+                                      description: |-
+                                        port represents the port on the given protocol. This can either be a numerical or named
+                                        port on a pod. If this field is not provided, this matches all port names and
+                                        numbers.
+                                        If present, only traffic on the specified protocol AND port will be matched.
+                                      x-kubernetes-int-or-string: true
+                                    protocol:
+                                      description: |-
+                                        protocol represents the protocol (TCP, UDP, or SCTP) which traffic must match.
+                                        If not specified, this field defaults to TCP.
+                                      type: string
+                                  type: object
+                                type: array
+                                x-kubernetes-list-type: atomic
+                              to:
+                                description: |-
+                                  to is a list of destinations for outgoing traffic of pods selected for this rule.
+                                  Items in this list are combined using a logical OR operation. If this field is
+                                  empty or missing, this rule matches all destinations (traffic not restricted by
+                                  destination). If this field is present and contains at least one item, this rule
+                                  allows traffic only if the traffic matches at least one item in the to list.
+                                items:
+                                  description: |-
+                                    NetworkPolicyPeer describes a peer to allow traffic to/from. Only certain combinations of
+                                    fields are allowed
+                                  properties:
+                                    ipBlock:
+                                      description: |-
+                                        ipBlock defines policy on a particular IPBlock. If this field is set then
+                                        neither of the other fields can be.
+                                      properties:
+                                        cidr:
+                                          description: |-
+                                            cidr is a string representing the IPBlock
+                                            Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                          type: string
+                                        except:
+                                          description: |-
+                                            except is a slice of CIDRs that should not be included within an IPBlock
+                                            Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                            Except values will be rejected if they are outside the cidr range
+                                          items:
+                                            type: string
+                                          type: array
+                                          x-kubernetes-list-type: atomic
+                                      required:
+                                      - cidr
+                                      type: object
+                                    namespaceSelector:
+                                      description: |-
+                                        namespaceSelector selects namespaces using cluster-scoped labels. This field follows
+                                        standard label selector semantics; if present but empty, it selects all namespaces.
+
+                                        If podSelector is also set, then the NetworkPolicyPeer as a whole selects
+                                        the pods matching podSelector in the namespaces selected by namespaceSelector.
+                                        Otherwise it selects all pods in the namespaces selected by namespaceSelector.
+                                      properties:
+                                        matchExpressions:
+                                          description: matchExpressions is a list
+                                            of label selector requirements. The requirements
+                                            are ANDed.
+                                          items:
+                                            description: |-
+                                              A label selector requirement is a selector that contains values, a key, and an operator that
+                                              relates the key and values.
+                                            properties:
+                                              key:
+                                                description: key is the label key
+                                                  that the selector applies to.
+                                                type: string
+                                              operator:
+                                                description: |-
+                                                  operator represents a key's relationship to a set of values.
+                                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                                type: string
+                                              values:
+                                                description: |-
+                                                  values is an array of string values. If the operator is In or NotIn,
+                                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                  the values array must be empty. This array is replaced during a strategic
+                                                  merge patch.
+                                                items:
+                                                  type: string
+                                                type: array
+                                                x-kubernetes-list-type: atomic
+                                            required:
+                                            - key
+                                            - operator
+                                            type: object
+                                          type: array
+                                          x-kubernetes-list-type: atomic
+                                        matchLabels:
+                                          additionalProperties:
+                                            type: string
+                                          description: |-
+                                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                          type: object
+                                      type: object
+                                      x-kubernetes-map-type: atomic
+                                    podSelector:
+                                      description: |-
+                                        podSelector is a label selector which selects pods. This field follows standard label
+                                        selector semantics; if present but empty, it selects all pods.
+
+                                        If namespaceSelector is also set, then the NetworkPolicyPeer as a whole selects
+                                        the pods matching podSelector in the Namespaces selected by NamespaceSelector.
+                                        Otherwise it selects the pods matching podSelector in the policy's own namespace.
+                                      properties:
+                                        matchExpressions:
+                                          description: matchExpressions is a list
+                                            of label selector requirements. The requirements
+                                            are ANDed.
+                                          items:
+                                            description: |-
+                                              A label selector requirement is a selector that contains values, a key, and an operator that
+                                              relates the key and values.
+                                            properties:
+                                              key:
+                                                description: key is the label key
+                                                  that the selector applies to.
+                                                type: string
+                                              operator:
+                                                description: |-
+                                                  operator represents a key's relationship to a set of values.
+                                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                                type: string
+                                              values:
+                                                description: |-
+                                                  values is an array of string values. If the operator is In or NotIn,
+                                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                  the values array must be empty. This array is replaced during a strategic
+                                                  merge patch.
+                                                items:
+                                                  type: string
+                                                type: array
+                                                x-kubernetes-list-type: atomic
+                                            required:
+                                            - key
+                                            - operator
+                                            type: object
+                                          type: array
+                                          x-kubernetes-list-type: atomic
+                                        matchLabels:
+                                          additionalProperties:
+                                            type: string
+                                          description: |-
+                                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                          type: object
+                                      type: object
+                                      x-kubernetes-map-type: atomic
+                                  type: object
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        ingress:
+                          description: |-
+                            ingress is a list of ingress rules to be applied to the selected pods.
+                            Traffic is allowed to a pod if there are no NetworkPolicies selecting the pod
+                            (and cluster policy otherwise allows the traffic), OR if the traffic source is
+                            the pod's local node, OR if the traffic matches at least one ingress rule
+                            across all of the NetworkPolicy objects whose podSelector matches the pod. If
+                            this field is empty then this NetworkPolicy does not allow any traffic (and serves
+                            solely to ensure that the pods it selects are isolated by default)
+                          items:
+                            description: |-
+                              NetworkPolicyIngressRule describes a particular set of traffic that is allowed to the pods
+                              matched by a NetworkPolicySpec's podSelector. The traffic must match both ports and from.
+                            properties:
+                              from:
+                                description: |-
+                                  from is a list of sources which should be able to access the pods selected for this rule.
+                                  Items in this list are combined using a logical OR operation. If this field is
+                                  empty or missing, this rule matches all sources (traffic not restricted by
+                                  source). If this field is present and contains at least one item, this rule
+                                  allows traffic only if the traffic matches at least one item in the from list.
+                                items:
+                                  description: |-
+                                    NetworkPolicyPeer describes a peer to allow traffic to/from. Only certain combinations of
+                                    fields are allowed
+                                  properties:
+                                    ipBlock:
+                                      description: |-
+                                        ipBlock defines policy on a particular IPBlock. If this field is set then
+                                        neither of the other fields can be.
+                                      properties:
+                                        cidr:
+                                          description: |-
+                                            cidr is a string representing the IPBlock
+                                            Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                          type: string
+                                        except:
+                                          description: |-
+                                            except is a slice of CIDRs that should not be included within an IPBlock
+                                            Valid examples are "192.168.1.0/24" or "2001:db8::/64"
+                                            Except values will be rejected if they are outside the cidr range
+                                          items:
+                                            type: string
+                                          type: array
+                                          x-kubernetes-list-type: atomic
+                                      required:
+                                      - cidr
+                                      type: object
+                                    namespaceSelector:
+                                      description: |-
+                                        namespaceSelector selects namespaces using cluster-scoped labels. This field follows
+                                        standard label selector semantics; if present but empty, it selects all namespaces.
+
+                                        If podSelector is also set, then the NetworkPolicyPeer as a whole selects
+                                        the pods matching podSelector in the namespaces selected by namespaceSelector.
+                                        Otherwise it selects all pods in the namespaces selected by namespaceSelector.
+                                      properties:
+                                        matchExpressions:
+                                          description: matchExpressions is a list
+                                            of label selector requirements. The requirements
+                                            are ANDed.
+                                          items:
+                                            description: |-
+                                              A label selector requirement is a selector that contains values, a key, and an operator that
+                                              relates the key and values.
+                                            properties:
+                                              key:
+                                                description: key is the label key
+                                                  that the selector applies to.
+                                                type: string
+                                              operator:
+                                                description: |-
+                                                  operator represents a key's relationship to a set of values.
+                                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                                type: string
+                                              values:
+                                                description: |-
+                                                  values is an array of string values. If the operator is In or NotIn,
+                                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                  the values array must be empty. This array is replaced during a strategic
+                                                  merge patch.
+                                                items:
+                                                  type: string
+                                                type: array
+                                                x-kubernetes-list-type: atomic
+                                            required:
+                                            - key
+                                            - operator
+                                            type: object
+                                          type: array
+                                          x-kubernetes-list-type: atomic
+                                        matchLabels:
+                                          additionalProperties:
+                                            type: string
+                                          description: |-
+                                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                          type: object
+                                      type: object
+                                      x-kubernetes-map-type: atomic
+                                    podSelector:
+                                      description: |-
+                                        podSelector is a label selector which selects pods. This field follows standard label
+                                        selector semantics; if present but empty, it selects all pods.
+
+                                        If namespaceSelector is also set, then the NetworkPolicyPeer as a whole selects
+                                        the pods matching podSelector in the Namespaces selected by NamespaceSelector.
+                                        Otherwise it selects the pods matching podSelector in the policy's own namespace.
+                                      properties:
+                                        matchExpressions:
+                                          description: matchExpressions is a list
+                                            of label selector requirements. The requirements
+                                            are ANDed.
+                                          items:
+                                            description: |-
+                                              A label selector requirement is a selector that contains values, a key, and an operator that
+                                              relates the key and values.
+                                            properties:
+                                              key:
+                                                description: key is the label key
+                                                  that the selector applies to.
+                                                type: string
+                                              operator:
+                                                description: |-
+                                                  operator represents a key's relationship to a set of values.
+                                                  Valid operators are In, NotIn, Exists and DoesNotExist.
+                                                type: string
+                                              values:
+                                                description: |-
+                                                  values is an array of string values. If the operator is In or NotIn,
+                                                  the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                                  the values array must be empty. This array is replaced during a strategic
+                                                  merge patch.
+                                                items:
+                                                  type: string
+                                                type: array
+                                                x-kubernetes-list-type: atomic
+                                            required:
+                                            - key
+                                            - operator
+                                            type: object
+                                          type: array
+                                          x-kubernetes-list-type: atomic
+                                        matchLabels:
+                                          additionalProperties:
+                                            type: string
+                                          description: |-
+                                            matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                            map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                            operator is "In", and the values array contains only "value". The requirements are ANDed.
+                                          type: object
+                                      type: object
+                                      x-kubernetes-map-type: atomic
+                                  type: object
+                                type: array
+                                x-kubernetes-list-type: atomic
+                              ports:
+                                description: |-
+                                  ports is a list of ports which should be made accessible on the pods selected for
+                                  this rule. Each item in this list is combined using a logical OR. If this field is
+                                  empty or missing, this rule matches all ports (traffic not restricted by port).
+                                  If this field is present and contains at least one item, then this rule allows
+                                  traffic only if the traffic matches at least one port in the list.
+                                items:
+                                  description: NetworkPolicyPort describes a port
+                                    to allow traffic on
+                                  properties:
+                                    endPort:
+                                      description: |-
+                                        endPort indicates that the range of ports from port to endPort if set, inclusive,
+                                        should be allowed by the policy. This field cannot be defined if the port field
+                                        is not defined or if the port field is defined as a named (string) port.
+                                        The endPort must be equal or greater than port.
+                                      format: int32
+                                      type: integer
+                                    port:
+                                      anyOf:
+                                      - type: integer
+                                      - type: string
+                                      description: |-
+                                        port represents the port on the given protocol. This can either be a numerical or named
+                                        port on a pod. If this field is not provided, this matches all port names and
+                                        numbers.
+                                        If present, only traffic on the specified protocol AND port will be matched.
+                                      x-kubernetes-int-or-string: true
+                                    protocol:
+                                      description: |-
+                                        protocol represents the protocol (TCP, UDP, or SCTP) which traffic must match.
+                                        If not specified, this field defaults to TCP.
+                                      type: string
+                                  type: object
+                                type: array
+                                x-kubernetes-list-type: atomic
+                            type: object
+                          type: array
+                          x-kubernetes-list-type: atomic
+                        podSelector:
+                          description: |-
+                            podSelector selects the pods to which this NetworkPolicy object applies.
+                            The array of rules is applied to any pods selected by this field. An empty
+                            selector matches all pods in the policy's namespace.
+                            Multiple network policies can select the same set of pods. In this case,
+                            the ingress rules for each are combined additively.
+                            This field is optional. If it is not specified, it defaults to an empty selector.
+                          properties:
+                            matchExpressions:
+                              description: matchExpressions is a list of label selector
+                                requirements. The requirements are ANDed.
+                              items:
+                                description: |-
+                                  A label selector requirement is a selector that contains values, a key, and an operator that
+                                  relates the key and values.
+                                properties:
+                                  key:
+                                    description: key is the label key that the selector
+                                      applies to.
+                                    type: string
+                                  operator:
+                                    description: |-
+                                      operator represents a key's relationship to a set of values.
+                                      Valid operators are In, NotIn, Exists and DoesNotExist.
+                                    type: string
+                                  values:
+                                    description: |-
+                                      values is an array of string values. If the operator is In or NotIn,
+                                      the values array must be non-empty. If the operator is Exists or DoesNotExist,
+                                      the values array must be empty. This array is replaced during a strategic
+                                      merge patch.
+                                    items:
+                                      type: string
+                                    type: array
+                                    x-kubernetes-list-type: atomic
+                                required:
+                                - key
+                                - operator
+                                type: object
+                              type: array
+                              x-kubernetes-list-type: atomic
+                            matchLabels:
+                              additionalProperties:
+                                type: string
+                              description: |-
+                                matchLabels is a map of {key,value} pairs. A single {key,value} in the matchLabels
+                                map is equivalent to an element of matchExpressions, whose key field is "key", the
+                                operator is "In", and the values array contains only "value". The requirements are ANDed.
+                              type: object
+                          type: object
+                          x-kubernetes-map-type: atomic
+                        policyTypes:
+                          description: |-
+                            policyTypes is a list of rule types that the NetworkPolicy relates to.
+                            Valid options are ["Ingress"], ["Egress"], or ["Ingress", "Egress"].
+                            If this field is not specified, it will default based on the existence of ingress or egress rules;
+                            policies that contain an egress section are assumed to affect egress, and all policies
+                            (whether or not they contain an ingress section) are assumed to affect ingress.
+                            If you want to write an egress-only policy, you must explicitly specify policyTypes [ "Egress" ].
+                            Likewise, if you want to write a policy that specifies that no egress is allowed,
+                            you must specify a policyTypes value that include "Egress" (since such a policy would not include
+                            an egress section and would otherwise default to just [ "Ingress" ]).
+                            This field is beta-level in 1.8
+                          items:
+                            description: |-
+                              PolicyType string describes the NetworkPolicy type
+                              This type is beta-level in 1.8
+                            type: string
+                          type: array
+                          x-kubernetes-list-type: atomic
+                      type: object
+                  required:
+                  - name
+                  - spec
+                  type: object
+                maxItems: 100
+                minItems: 1
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+            required:
+            - policies
+            type: object
+          status:
+            description: NetworkPolicyProfileStatus é o estado observado.
+            properties:
+              appliedNamespaces:
+                description: Em quantos deles as policies estão em dia.
+                format: int32
+                type: integer
+              conditions:
+                items:
+                  description: Condition contains details for one aspect of the current
+                    state of this API Resource.
+                  properties:
+                    lastTransitionTime:
+                      description: |-
+                        lastTransitionTime is the last time the condition transitioned from one status to another.
+                        This should be when the underlying condition changed.  If that is not known, then using the time when the API field changed is acceptable.
+                      format: date-time
+                      type: string
+                    message:
+                      description: |-
+                        message is a human readable message indicating details about the transition.
+                        This may be an empty string.
+                      maxLength: 32768
+                      type: string
+                    observedGeneration:
+                      description: |-
+                        observedGeneration represents the .metadata.generation that the condition was set based upon.
+                        For instance, if .metadata.generation is currently 12, but the .status.conditions[x].observedGeneration is 9, the condition is out of date
+                        with respect to the current state of the instance.
+                      format: int64
+                      minimum: 0
+                      type: integer
+                    reason:
+                      description: |-
+                        reason contains a programmatic identifier indicating the reason for the condition's last transition.
+                        Producers of specific condition types may define expected values and meanings for this field,
+                        and whether the values are considered a guaranteed API.
+                        The value should be a CamelCase string.
+                        This field may not be empty.
+                      maxLength: 1024
+                      minLength: 1
+                      pattern: ^[A-Za-z]([A-Za-z0-9_,:]*[A-Za-z0-9_])?$
+                      type: string
+                    status:
+                      description: status of the condition, one of True, False, Unknown.
+                      enum:
+                      - "True"
+                      - "False"
+                      - Unknown
+                      type: string
+                    type:
+                      description: type of condition in CamelCase or in foo.example.com/CamelCase.
+                      maxLength: 316
+                      pattern: ^([a-z0-9]([-a-z0-9]*[a-z0-9])?(\.[a-z0-9]([-a-z0-9]*[a-z0-9])?)*/)?(([A-Za-z0-9][-A-Za-z0-9_.]*)?[A-Za-z0-9])$
+                      type: string
+                  required:
+                  - lastTransitionTime
+                  - message
+                  - reason
+                  - status
+                  - type
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - type
+                x-kubernetes-list-type: map
+              matchedNamespaces:
+                description: Quantos namespaces existentes o perfil escolhe.
+                format: int32
+                type: integer
+              namespaces:
+                items:
+                  description: NamespaceStatus é o resultado em um namespace.
+                  properties:
+                    message:
+                      type: string
+                    name:
+                      type: string
+                    state:
+                      description: NamespaceState é a situação do perfil em um namespace.
+                      type: string
+                  required:
+                  - name
+                  - state
+                  type: object
+                type: array
+                x-kubernetes-list-map-keys:
+                - name
+                x-kubernetes-list-type: map
+              observedGeneration:
+                format: int64
+                type: integer
+            type: object
+        required:
+        - spec
+        type: object
+        x-kubernetes-validations:
+        - message: o nome do perfil deve ter no máximo 63 caracteres
+          rule: self.metadata.name.size() <= 63
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata:
+  annotations:
+    controller-gen.kubebuilder.io/version: v0.23.0
+  name: networkpolicytests.netpol.luizfao.github.io
+spec:
+  group: netpol.luizfao.github.io
+  names:
+    kind: NetworkPolicyTest
+    listKind: NetworkPolicyTestList
+    plural: networkpolicytests
+    shortNames:
+    - npt
+    singular: networkpolicytest
+  scope: Namespaced
+  versions:
+  - additionalPrinterColumns:
+    - jsonPath: .status.phase
+      name: Situação
+      type: string
+    - jsonPath: .status.passed
+      name: Conformes
+      type: integer
+    - jsonPath: .status.failed
+      name: Divergentes
+      type: integer
+    - jsonPath: .status.inconclusive
+      name: Inconclusivos
+      type: integer
+    - jsonPath: .metadata.creationTimestamp
+      name: Idade
+      type: date
+    name: v1alpha1
+    schema:
+      openAPIV3Schema:
+        description: NetworkPolicyTest testa, com conexões reais, as NetworkPolicies
+          em vigor no namespace.
+        properties:
+          apiVersion:
+            description: |-
+              APIVersion defines the versioned schema of this representation of an object.
+              Servers should convert recognized schemas to the latest internal value, and
+              may reject unrecognized values.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#resources
+            type: string
+          kind:
+            description: |-
+              Kind is a string value representing the REST resource this object represents.
+              Servers may infer this from the endpoint the client submits requests to.
+              Cannot be updated.
+              In CamelCase.
+              More info: https://git.k8s.io/community/contributors/devel/sig-architecture/api-conventions.md#types-kinds
+            type: string
+          metadata:
+            type: object
+          spec:
+            default: {}
+            description: NetworkPolicyTestSpec descreve o teste. O namespace testado
+              é o do próprio objeto.
+            properties:
+              destinations:
+                description: Destinos de saída testados além dos padrões.
+                items:
+                  description: TestDestination é um destino escolhido por quem pede
+                    o teste.
+                  properties:
+                    host:
+                      description: IP ou nome, por exemplo registry.redhat.io ou redis.banco.svc.
+                      maxLength: 253
+                      minLength: 1
+                      pattern: ^[a-zA-Z0-9]([-a-zA-Z0-9.]*[a-zA-Z0-9])?$
+                      type: string
+                    port:
+                      description: Porta TCP.
+                      format: int32
+                      maximum: 65535
+                      minimum: 1
+                      type: integer
+                  required:
+                  - host
+                  - port
+                  type: object
+                maxItems: 20
+                type: array
+                x-kubernetes-list-type: atomic
+              monitoring:
+                description: |-
+                  Liga (true) ou desliga (false) o monitoramento de bloqueios do namespace durante o teste.
+                  No fim, ele volta a como estava. Sem este campo, o teste não mexe no monitoramento.
+                type: boolean
+              podLabels:
+                additionalProperties:
+                  type: string
+                description: |-
+                  Labels dos pods de teste, para exercitar policies que escolhem pods por label.
+                  Os pods de teste nunca ficam prontos, então não entram nos Services da aplicação.
+                maxProperties: 20
+                type: object
+            type: object
+            x-kubernetes-validations:
+            - message: um teste não pode ser alterado; crie outro
+              rule: self == oldSelf
+          status:
+            description: NetworkPolicyTestStatus é o resultado.
+            properties:
+              checks:
+                items:
+                  description: TestCheck é uma conexão testada.
+                  properties:
+                    actual:
+                      description: O que aconteceu na conexão de verdade.
+                      type: string
+                    address:
+                      type: string
+                    control:
+                      description: A mesma conexão a partir do namespace de controle,
+                        só para saída.
+                      type: string
+                    description:
+                      type: string
+                    direction:
+                      description: Egress sai do namespace; Ingress entra nele.
+                      type: string
+                    expected:
+                      description: O que as NetworkPolicies em vigor definem. Vazio
+                        quando não dá para calcular.
+                      type: string
+                    message:
+                      type: string
+                    protocol:
+                      type: string
+                    reason:
+                      description: Policies que levaram a Expected.
+                      type: string
+                    result:
+                      description: TestResult compara o que as policies definem com
+                        o que aconteceu.
+                      type: string
+                    source:
+                      description: 'Origem: o próprio namespace ou o de controle,
+                        onde o operador roda.'
+                      type: string
+                  required:
+                  - address
+                  - description
+                  - direction
+                  - protocol
+                  - source
+                  type: object
+                type: array
+                x-kubernetes-list-type: atomic
+              completionTime:
+                format: date-time
+                type: string
+              failed:
+                format: int32
+                type: integer
+              inconclusive:
+                format: int32
+                type: integer
+              message:
+                type: string
+              monitoring:
+                description: TestMonitoring guarda o que é preciso para desfazer a
+                  troca, mesmo depois de um reinício do operador.
+                properties:
+                  applied:
+                    description: Valor durante o teste. Vazio quando o teste a retira.
+                    type: string
+                  previous:
+                    description: Valor da anotação do OVN antes do teste. Vazio quando
+                      ela não existia.
+                    type: string
+                  state:
+                    description: MonitoringState é a etapa da troca do monitoramento.
+                    type: string
+                required:
+                - state
+                type: object
+              passed:
+                format: int32
+                type: integer
+              phase:
+                description: TestPhase é a etapa do teste.
+                type: string
+              startTime:
+                format: date-time
+                type: string
+            type: object
+        type: object
+    served: true
+    storage: true
+    subresources:
+      status: {}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  annotations:
+    serviceaccounts.openshift.io/oauth-redirectreference.ui: '{"kind":"OAuthRedirectReference","apiVersion":"v1","reference":{"kind":"Route","name":"netpol-operator-ui"}}'
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: netpol-operator
+  name: netpol-operator-controller-manager
+  namespace: netpol-operator-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: netpol-operator
+  name: netpol-operator-leader-election-role
+  namespace: netpol-operator-system
+rules:
+- apiGroups:
+  - coordination.k8s.io
+  resources:
+  - leases
+  verbs:
+  - get
+  - create
+  - update
+- apiGroups:
+  - ""
+  resources:
+  - events
+  verbs:
+  - create
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: Role
+metadata:
+  name: netpol-operator-ovn-logs
+  namespace: openshift-ovn-kubernetes
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - list
+- apiGroups:
+  - ""
+  resources:
+  - pods/log
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: netpol-operator-admin
+rules:
+- apiGroups:
+  - netpol.luizfao.github.io
+  resources:
+  - networkpolicyprofiles
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - netpol.luizfao.github.io
+  resources:
+  - networkpolicytests
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - delete
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - ""
+  resources:
+  - namespaces
+  - nodes
+  - services
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - netpol.luizfao.github.io
+  resources:
+  - auditevents
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: netpol-operator-auditor
+rules:
+- apiGroups:
+  - netpol.luizfao.github.io
+  resources:
+  - auditevents
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: netpol-operator-discovery
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: netpol-operator-effectiveness
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - list
+- apiGroups:
+  - ""
+  resources:
+  - namespaces
+  verbs:
+  - patch
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: netpol-operator-manager-role
+rules:
+- apiGroups:
+  - ""
+  resourceNames:
+  - cluster-config-v1
+  resources:
+  - configmaps
+  verbs:
+  - get
+- apiGroups:
+  - ""
+  resources:
+  - namespaces
+  - nodes
+  - services
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - admissionregistration.k8s.io
+  resourceNames:
+  - netpol-operator-namespace-annotation
+  - netpol-operator-networkpolicy-guard
+  - netpol-operator-test-access
+  - netpol-operator-test-monitoring
+  - netpol-operator-test-pods
+  resources:
+  - validatingadmissionpolicies
+  - validatingadmissionpolicybindings
+  verbs:
+  - get
+- apiGroups:
+  - admissionregistration.k8s.io
+  resourceNames:
+  - netpol-operator-audit
+  resources:
+  - validatingwebhookconfigurations
+  verbs:
+  - get
+- apiGroups:
+  - authentication.k8s.io
+  resources:
+  - tokenreviews
+  verbs:
+  - create
+- apiGroups:
+  - authorization.k8s.io
+  resources:
+  - subjectaccessreviews
+  verbs:
+  - create
+- apiGroups:
+  - config.openshift.io
+  resourceNames:
+  - cluster
+  resources:
+  - infrastructures
+  - ingresses
+  - networks
+  verbs:
+  - get
+- apiGroups:
+  - discovery.k8s.io
+  resources:
+  - endpointslices
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - netpol.luizfao.github.io
+  resources:
+  - networkpolicyprofiles
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - update
+  - watch
+- apiGroups:
+  - netpol.luizfao.github.io
+  resources:
+  - networkpolicyprofiles/finalizers
+  verbs:
+  - update
+- apiGroups:
+  - netpol.luizfao.github.io
+  resources:
+  - networkpolicyprofiles/status
+  verbs:
+  - patch
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  verbs:
+  - create
+  - delete
+  - get
+  - list
+  - update
+  - watch
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - servicecidrs
+  verbs:
+  - list
+- apiGroups:
+  - operator.openshift.io
+  resourceNames:
+  - default
+  resources:
+  - ingresscontrollers
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: netpol-operator-metrics-auth-role
+rules:
+- apiGroups:
+  - authentication.k8s.io
+  resources:
+  - tokenreviews
+  verbs:
+  - create
+- apiGroups:
+  - authorization.k8s.io
+  resources:
+  - subjectaccessreviews
+  verbs:
+  - create
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: netpol-operator-metrics-reader
+rules:
+- nonResourceURLs:
+  - /metrics
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: netpol-operator-namespace-editor
+rules:
+- apiGroups:
+  - networking.k8s.io
+  resources:
+  - networkpolicies
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - patch
+  - delete
+- apiGroups:
+  - netpol.luizfao.github.io
+  resources:
+  - networkpolicies
+  verbs:
+  - manage
+- apiGroups:
+  - ""
+  resources:
+  - namespaces
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: netpol-operator
+  name: netpol-operator-networkpolicyprofile-viewer-role
+rules:
+- apiGroups:
+  - netpol.luizfao.github.io
+  resources:
+  - networkpolicyprofiles
+  verbs:
+  - get
+  - list
+  - watch
+- apiGroups:
+  - netpol.luizfao.github.io
+  resources:
+  - networkpolicyprofiles/status
+  verbs:
+  - get
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: netpol-operator-tests
+rules:
+- apiGroups:
+  - ""
+  resources:
+  - pods
+  verbs:
+  - get
+  - list
+  - create
+  - delete
+- apiGroups:
+  - netpol.luizfao.github.io
+  resources:
+  - networkpolicytests
+  verbs:
+  - get
+  - list
+  - watch
+  - create
+  - update
+  - delete
+- apiGroups:
+  - netpol.luizfao.github.io
+  resources:
+  - networkpolicytests/status
+  verbs:
+  - patch
+- apiGroups:
+  - netpol.luizfao.github.io
+  resources:
+  - networkpolicytests/finalizers
+  verbs:
+  - update
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: netpol-operator
+  name: netpol-operator-leader-election-rolebinding
+  namespace: netpol-operator-system
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: netpol-operator-leader-election-role
+subjects:
+- kind: ServiceAccount
+  name: netpol-operator-controller-manager
+  namespace: netpol-operator-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: RoleBinding
+metadata:
+  name: netpol-operator-ovn-logs
+  namespace: openshift-ovn-kubernetes
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: Role
+  name: netpol-operator-ovn-logs
+subjects:
+- kind: ServiceAccount
+  name: netpol-operator-controller-manager
+  namespace: netpol-operator-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: netpol-operator-discovery
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: netpol-operator-discovery
+subjects:
+- kind: ServiceAccount
+  name: netpol-operator-controller-manager
+  namespace: netpol-operator-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: netpol-operator-effectiveness
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: netpol-operator-effectiveness
+subjects:
+- kind: ServiceAccount
+  name: netpol-operator-controller-manager
+  namespace: netpol-operator-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: netpol-operator
+  name: netpol-operator-manager-rolebinding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: netpol-operator-manager-role
+subjects:
+- kind: ServiceAccount
+  name: netpol-operator-controller-manager
+  namespace: netpol-operator-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: netpol-operator-metrics-auth-rolebinding
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: netpol-operator-metrics-auth-role
+subjects:
+- kind: ServiceAccount
+  name: netpol-operator-controller-manager
+  namespace: netpol-operator-system
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: netpol-operator-tests
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: netpol-operator-tests
+subjects:
+- kind: ServiceAccount
+  name: netpol-operator-controller-manager
+  namespace: netpol-operator-system
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: netpol-operator-audit-tls
+  name: netpol-operator-audit
+  namespace: netpol-operator-system
+spec:
+  ports:
+  - name: webhook
+    port: 443
+    targetPort: 9443
+  selector:
+    app.kubernetes.io/name: netpol-operator
+    control-plane: controller-manager
+---
+apiVersion: v1
+kind: Service
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: netpol-operator
+    control-plane: controller-manager
+  name: netpol-operator-controller-manager-metrics-service
+  namespace: netpol-operator-system
+spec:
+  ports:
+  - name: https
+    port: 8443
+    protocol: TCP
+    targetPort: 8443
+  selector:
+    app.kubernetes.io/name: netpol-operator
+    control-plane: controller-manager
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: netpol-operator-flows-tls
+  name: netpol-operator-flows
+  namespace: netpol-operator-system
+spec:
+  ports:
+  - name: flows
+    port: 4318
+    targetPort: flows
+  selector:
+    app.kubernetes.io/name: netpol-operator
+    control-plane: controller-manager
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    service.beta.openshift.io/serving-cert-secret-name: netpol-operator-ui-tls
+  name: netpol-operator-ui
+  namespace: netpol-operator-system
+spec:
+  ports:
+  - name: https
+    port: 443
+    targetPort: ui
+  selector:
+    app.kubernetes.io/name: netpol-operator
+    control-plane: controller-manager
+---
+apiVersion: v1
+kind: PersistentVolumeClaim
+metadata:
+  name: netpol-operator-data
+  namespace: netpol-operator-system
+spec:
+  accessModes:
+  - ReadWriteOnce
+  resources:
+    requests:
+      storage: 5Gi
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  labels:
+    app.kubernetes.io/managed-by: kustomize
+    app.kubernetes.io/name: netpol-operator
+    control-plane: controller-manager
+  name: netpol-operator-controller-manager
+  namespace: netpol-operator-system
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: netpol-operator
+      control-plane: controller-manager
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      annotations:
+        kubectl.kubernetes.io/default-container: manager
+      labels:
+        app.kubernetes.io/name: netpol-operator
+        control-plane: controller-manager
+    spec:
+      containers:
+      - args:
+        - --metrics-bind-address=:8443
+        - --leader-elect
+        - --health-probe-bind-address=:8081
+        - --ui-bind-address=127.0.0.1:8090
+        - --webhook-cert-path=/etc/audit/tls
+        - --enable-policy-tests
+        - --enable-effectiveness
+        - --discovery-bind-address=:4318
+        - --discovery-cert-dir=/etc/discovery/tls
+        - --discovery-token-file=/etc/discovery/token/token
+        - --data-dir=/data
+        command:
+        - /manager
+        env:
+        - name: POD_NAMESPACE
+          valueFrom:
+            fieldRef:
+              fieldPath: metadata.namespace
+        image: controller:latest
+        livenessProbe:
+          httpGet:
+            path: /healthz
+            port: 8081
+          initialDelaySeconds: 15
+          periodSeconds: 20
+        name: manager
+        ports:
+        - containerPort: 4318
+          name: flows
+        readinessProbe:
+          httpGet:
+            path: /readyz
+            port: 8081
+          initialDelaySeconds: 5
+          periodSeconds: 10
+        resources:
+          limits:
+            cpu: 500m
+            memory: 512Mi
+          requests:
+            cpu: 10m
+            memory: 64Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /data
+          name: data
+        - mountPath: /etc/audit/tls
+          name: audit-tls
+          readOnly: true
+        - mountPath: /etc/discovery/tls
+          name: discovery-tls
+          readOnly: true
+        - mountPath: /etc/discovery/token
+          name: discovery-token
+          readOnly: true
+      - args:
+        - --provider=openshift
+        - --openshift-service-account=netpol-operator-controller-manager
+        - --https-address=:8444
+        - --http-address=
+        - --upstream=http://127.0.0.1:8090
+        - --tls-cert=/etc/tls/private/tls.crt
+        - --tls-key=/etc/tls/private/tls.key
+        - --cookie-secret-file=/etc/proxy/secret/cookie
+        - --pass-access-token=true
+        - --skip-provider-button=true
+        - --cookie-expire=8h
+        image: registry.redhat.io/openshift4/ose-oauth-proxy-rhel9:v4.18
+        name: oauth-proxy
+        ports:
+        - containerPort: 8444
+          name: ui
+        resources:
+          limits:
+            memory: 128Mi
+          requests:
+            cpu: 10m
+            memory: 32Mi
+        securityContext:
+          allowPrivilegeEscalation: false
+          capabilities:
+            drop:
+            - ALL
+          readOnlyRootFilesystem: true
+        volumeMounts:
+        - mountPath: /etc/tls/private
+          name: ui-tls
+          readOnly: true
+        - mountPath: /etc/proxy/secret
+          name: ui-cookie
+          readOnly: true
+      securityContext:
+        runAsNonRoot: true
+        seccompProfile:
+          type: RuntimeDefault
+      serviceAccountName: netpol-operator-controller-manager
+      terminationGracePeriodSeconds: 10
+      volumes:
+      - name: data
+        persistentVolumeClaim:
+          claimName: netpol-operator-data
+      - name: audit-tls
+        secret:
+          secretName: netpol-operator-audit-tls
+      - name: ui-tls
+        secret:
+          secretName: netpol-operator-ui-tls
+      - name: ui-cookie
+        secret:
+          secretName: netpol-operator-ui-cookie
+      - name: discovery-tls
+        secret:
+          secretName: netpol-operator-flows-tls
+      - name: discovery-token
+        secret:
+          secretName: netpol-operator-flows-token
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: netpol-operator-namespace-annotation
+spec:
+  failurePolicy: Fail
+  matchConditions:
+  - expression: request.userInfo.username == 'system:serviceaccount:netpol-operator-system:netpol-operator-controller-manager'
+    name: conta-do-operador
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - ""
+      apiVersions:
+      - '*'
+      operations:
+      - CREATE
+      - UPDATE
+      - DELETE
+      resources:
+      - namespaces
+      - namespaces/*
+  validations:
+  - expression: request.operation == 'UPDATE'
+    message: o operador não cria nem apaga namespaces
+  - expression: request.operation != 'UPDATE' || ( variables.depois.all(k, k == 'k8s.ovn.org/acl-logging'
+      || (k in variables.antes && variables.antes[k] == variables.depois[k])) && variables.antes.all(k,
+      k == 'k8s.ovn.org/acl-logging' || k in variables.depois))
+    message: a única anotação que o operador altera é k8s.ovn.org/acl-logging
+  - expression: request.operation != 'UPDATE' || ( object.metadata.?labels.orValue({})
+      == oldObject.metadata.?labels.orValue({}) && object.metadata.?finalizers.orValue([])
+      == oldObject.metadata.?finalizers.orValue([]) && object.metadata.?ownerReferences.orValue([])
+      == oldObject.metadata.?ownerReferences.orValue([]) && object.spec == oldObject.spec)
+    message: o operador não altera labels, finalizers, donos nem o spec de um namespace
+  variables:
+  - expression: 'oldObject == null ? {} : oldObject.metadata.?annotations.orValue({})'
+    name: antes
+  - expression: 'object == null ? {} : object.metadata.?annotations.orValue({})'
+    name: depois
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: netpol-operator-networkpolicy-guard
+spec:
+  failurePolicy: Fail
+  matchConditions:
+  - expression: '!(request.userInfo.username in [''system:apiserver'', ''system:kube-controller-manager''])
+      && !request.userInfo.username.startsWith(''system:serviceaccount:kube-system:'')
+      && !request.userInfo.username.startsWith(''system:serviceaccount:openshift-'')'
+    name: nao-e-conta-da-plataforma
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - networking.k8s.io
+      apiVersions:
+      - '*'
+      operations:
+      - CREATE
+      - UPDATE
+      - DELETE
+      resources:
+      - networkpolicies
+  validations:
+  - expression: variables.editaPerfis || !(variables.eraDoOperador || variables.ficaDoOperador)
+    message: Esta NetworkPolicy pertence a um perfil do netpol-operator e só muda
+      por ele. Peça a um administrador a mudança no perfil (NetworkPolicyProfile).
+    reason: Forbidden
+  - expression: variables.editaPerfis || authorizer.group('netpol.luizfao.github.io').resource('networkpolicies').namespace(request.namespace).check('manage').allowed()
+    message: As NetworkPolicies deste cluster são geridas pelo netpol-operator. Peça
+      a um administrador a mudança no perfil (NetworkPolicyProfile) ou o acesso para
+      alterá-las neste namespace.
+    reason: Forbidden
+  variables:
+  - expression: authorizer.group('netpol.luizfao.github.io').resource('networkpolicyprofiles').check('update').allowed()
+    name: editaPerfis
+  - expression: oldObject != null && ( oldObject.metadata.?labels['app.kubernetes.io/managed-by'].orValue('')
+      == 'netpol-operator' || oldObject.metadata.?ownerReferences.orValue([]).exists(r,
+      r.kind == 'NetworkPolicyProfile' && r.apiVersion.startsWith('netpol.luizfao.github.io/')))
+    name: eraDoOperador
+  - expression: object != null && ( object.metadata.?labels['app.kubernetes.io/managed-by'].orValue('')
+      == 'netpol-operator' || object.metadata.?ownerReferences.orValue([]).exists(r,
+      r.kind == 'NetworkPolicyProfile' && r.apiVersion.startsWith('netpol.luizfao.github.io/')))
+    name: ficaDoOperador
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: netpol-operator-test-access
+spec:
+  failurePolicy: Fail
+  matchConditions:
+  - expression: request.userInfo.username != 'system:serviceaccount:netpol-operator-system:netpol-operator-controller-manager'
+    name: nao-e-a-conta-do-operador
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - netpol.luizfao.github.io
+      apiVersions:
+      - '*'
+      operations:
+      - CREATE
+      - UPDATE
+      resources:
+      - networkpolicytests
+  validations:
+  - expression: authorizer.group('netpol.luizfao.github.io').resource('networkpolicyprofiles').check('update').allowed()
+    message: Só quem edita perfis (NetworkPolicyProfile) cria testes de policies.
+      Peça a um administrador.
+    reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: netpol-operator-test-monitoring
+spec:
+  failurePolicy: Fail
+  matchConditions:
+  - expression: request.userInfo.username != 'system:serviceaccount:netpol-operator-system:netpol-operator-controller-manager'
+    name: nao-e-a-conta-do-operador
+  - expression: has(object.spec) && has(object.spec.monitoring)
+    name: troca-o-monitoramento
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - netpol.luizfao.github.io
+      apiVersions:
+      - '*'
+      operations:
+      - CREATE
+      resources:
+      - networkpolicytests
+  validations:
+  - expression: authorizer.group('netpol.luizfao.github.io').resource('networkpolicyprofiles').check('update').allowed()
+      || authorizer.group('netpol.luizfao.github.io').resource('networkpolicies').namespace(request.namespace).check('manage').allowed()
+    message: Só quem pode alterar as NetworkPolicies deste namespace troca o monitoramento
+      dele em um teste. Retire spec.monitoring ou peça o acesso a um administrador.
+    reason: Forbidden
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: netpol-operator-test-pods
+spec:
+  failurePolicy: Fail
+  matchConditions:
+  - expression: request.userInfo.username == 'system:serviceaccount:netpol-operator-system:netpol-operator-controller-manager'
+    name: conta-do-operador
+  matchConstraints:
+    resourceRules:
+    - apiGroups:
+      - ""
+      apiVersions:
+      - '*'
+      operations:
+      - CREATE
+      - UPDATE
+      - DELETE
+      resources:
+      - pods
+      - pods/ephemeralcontainers
+  validations:
+  - expression: request.operation in ['CREATE', 'DELETE']
+    message: o operador não altera pods
+  - expression: has(variables.pod.metadata.labels) && 'netpol.luizfao.github.io/test'
+      in variables.pod.metadata.labels
+    message: o operador só cria e apaga pods de teste
+  - expression: request.operation == 'DELETE' || ( has(object.spec.automountServiceAccountToken)
+      && !object.spec.automountServiceAccountToken && (!has(object.spec.volumes) ||
+      size(object.spec.volumes) == 0) && (!has(object.spec.initContainers) || size(object.spec.initContainers)
+      == 0) && (!has(object.spec.serviceAccountName) || object.spec.serviceAccountName
+      == 'default') && (!has(object.spec.hostNetwork) || !object.spec.hostNetwork)
+      && (!has(object.spec.hostPID) || !object.spec.hostPID) && (!has(object.spec.hostIPC)
+      || !object.spec.hostIPC))
+    message: pods de teste não têm conta própria, token, volumes, initContainers nem
+      acesso ao nó
+  - expression: request.operation == 'DELETE' || ( size(object.spec.containers) ==
+      1 && object.spec.containers.all(c, has(c.command) && c.command == ['/manager']
+      && has(c.args) && size(c.args) > 0 && c.args[0] == 'probe' && !has(c.env) &&
+      !has(c.envFrom) && !has(c.lifecycle) && !has(c.livenessProbe) && !has(c.readinessProbe)
+      && !has(c.startupProbe) && (!has(c.ports) || size(c.ports) == 0) && c.securityContext.?capabilities.?add.orValue([]).size()
+      == 0 && has(c.securityContext) && has(c.securityContext.allowPrivilegeEscalation)
+      && !c.securityContext.allowPrivilegeEscalation && (!has(c.securityContext.privileged)
+      || !c.securityContext.privileged)))
+    message: pods de teste só executam o teste de conexão, sem variáveis e sem privilégios
+  variables:
+  - expression: 'request.operation == ''DELETE'' ? oldObject : object'
+    name: pod
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: netpol-operator-namespace-annotation
+spec:
+  policyName: netpol-operator-namespace-annotation
+  validationActions:
+  - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: netpol-operator-networkpolicy-guard
+spec:
+  policyName: netpol-operator-networkpolicy-guard
+  validationActions:
+  - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: netpol-operator-test-access
+spec:
+  policyName: netpol-operator-test-access
+  validationActions:
+  - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: netpol-operator-test-monitoring
+spec:
+  policyName: netpol-operator-test-monitoring
+  validationActions:
+  - Deny
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: netpol-operator-test-pods
+spec:
+  policyName: netpol-operator-test-pods
+  validationActions:
+  - Deny
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-operator-flows
+  namespace: netpol-operator-system
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: netobserv
+    ports:
+    - port: 4318
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: netpol-operator
+      control-plane: controller-manager
+  policyTypes:
+  - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-operator-ingress
+  namespace: netpol-operator-system
+spec:
+  ingress:
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          policy-group.network.openshift.io/ingress: ""
+    - namespaceSelector:
+        matchLabels:
+          policy-group.network.openshift.io/host-network: ""
+    ports:
+    - port: 8444
+      protocol: TCP
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: openshift-monitoring
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: openshift-user-workload-monitoring
+    ports:
+    - port: 8443
+      protocol: TCP
+  - from:
+    - namespaceSelector:
+        matchLabels:
+          policy-group.network.openshift.io/host-network: ""
+    ports:
+    - port: 9443
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: netpol-operator
+      control-plane: controller-manager
+  policyTypes:
+  - Ingress
+---
+apiVersion: route.openshift.io/v1
+kind: Route
+metadata:
+  annotations:
+    haproxy.router.openshift.io/hsts_header: max-age=31536000
+  name: netpol-operator-ui
+  namespace: netpol-operator-system
+spec:
+  port:
+    targetPort: https
+  tls:
+    insecureEdgeTerminationPolicy: Redirect
+    termination: reencrypt
+  to:
+    kind: Service
+    name: netpol-operator-ui
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingWebhookConfiguration
+metadata:
+  annotations:
+    service.beta.openshift.io/inject-cabundle: "true"
+  name: netpol-operator-audit
+webhooks:
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: netpol-operator-audit
+      namespace: netpol-operator-system
+      path: /audit
+  failurePolicy: Ignore
+  name: changes.audit.netpol.luizfao.github.io
+  rules:
+  - apiGroups:
+    - networking.k8s.io
+    apiVersions:
+    - v1
+    operations:
+    - CREATE
+    - UPDATE
+    - DELETE
+    resources:
+    - networkpolicies
+  - apiGroups:
+    - netpol.luizfao.github.io
+    apiVersions:
+    - v1alpha1
+    operations:
+    - CREATE
+    - UPDATE
+    - DELETE
+    resources:
+    - networkpolicyprofiles
+    - networkpolicytests
+    - netpoloperators
+  sideEffects: NoneOnDryRun
+  timeoutSeconds: 3
+- admissionReviewVersions:
+  - v1
+  clientConfig:
+    service:
+      name: netpol-operator-audit
+      namespace: netpol-operator-system
+      path: /audit
+  failurePolicy: Ignore
+  matchConditions:
+  - expression: '(request.operation == ''DELETE'' ? oldObject : object).roleRef.kind
+      == ''ClusterRole'' && (request.operation == ''DELETE'' ? oldObject : object).roleRef.name.startsWith(''netpol-operator-'')'
+    name: papel-do-operador
+  name: grants.audit.netpol.luizfao.github.io
+  rules:
+  - apiGroups:
+    - rbac.authorization.k8s.io
+    apiVersions:
+    - v1
+    operations:
+    - CREATE
+    - UPDATE
+    - DELETE
+    resources:
+    - rolebindings
+    - clusterrolebindings
+  sideEffects: NoneOnDryRun
+  timeoutSeconds: 3

@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	authzv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
@@ -166,6 +167,19 @@ func checkTestMonitoring(t *testing.T, root client.Client, srv *httptest.Server)
 	ctx := context.Background()
 	must(t, root.Create(ctx, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "testador"}, Rules: []rbacv1.PolicyRule{{
 		APIGroups: []string{"netpol.luizfao.github.io"}, Resources: []string{"networkpolicytests"}, Verbs: []string{"create"}}}}))
+	// O OLM dá esta permissão a quem tem edit em um namespace. Ela não basta: o teste sonda a rede.
+	must(t, root.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "loja", Name: "testador"},
+		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "testador"},
+		Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: "Group", Name: "time-loja"}}}))
+	waitFor(t, func() bool {
+		sar := &authzv1.SubjectAccessReview{Spec: authzv1.SubjectAccessReviewSpec{User: "x", Groups: []string{"time-loja"},
+			ResourceAttributes: &authzv1.ResourceAttributes{Namespace: "loja", Verb: "create", Group: "netpol.luizfao.github.io", Resource: "networkpolicytests"}}}
+		must(t, root.Create(ctx, sar))
+		return sar.Status.Allowed
+	})
+	if code, body := call(t, srv, "user-token", "POST", "namespaces/loja/tests", `{}`); code != 403 {
+		t.Errorf("permissão só no namespace criou um teste: %d %s", code, body)
+	}
 	must(t, root.Create(ctx, &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "testador"},
 		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "testador"},
 		Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: "Group", Name: "time-loja"}}}))

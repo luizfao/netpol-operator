@@ -1,0 +1,185 @@
+# Base do pacote do OLM: textos da tela de operadores e do formulário de instalação. "make bundle"
+# acrescenta a versão, a imagem, o Deployment, as permissões e os exemplos.
+apiVersion: operators.coreos.com/v1alpha1
+kind: ClusterServiceVersion
+metadata:
+  name: netpol-operator.v0.0.0
+  namespace: placeholder
+  annotations:
+    capabilities: Basic Install
+    categories: Networking, Security
+    support: luizfao
+    description: Aplica NetworkPolicies a partir de perfis, com interface web, testes e auditoria.
+    repository: https://github.com/luizfao/netpol-operator
+    operatorframework.io/suggested-namespace-template: '{"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "netpol-operator-system", "labels": {"pod-security.kubernetes.io/enforce": "restricted", "pod-security.kubernetes.io/warn": "restricted"}}}'
+    operatorframework.io/initialization-resource: '{"apiVersion": "netpol.luizfao.github.io/v1alpha1", "kind": "NetPolOperator", "metadata": {"name": "cluster"}, "spec": {"networkPolicyGuard": true, "webInterface": true, "storage": true, "storageSize": "5Gi", "auditWebhook": true, "auditRetentionDays": 365, "policyTests": true, "effectivenessPanel": true, "trafficDiscovery": false, "flowCollectorNamespace": "netobserv", "debugLogs": false}}'
+    features.operators.openshift.io/disconnected: 'false'
+    features.operators.openshift.io/fips-compliant: 'false'
+spec:
+  displayName: NetPol Operator
+  description: |
+    Aplica NetworkPolicies a partir de perfis. Um perfil reúne as policies e a lista de namespaces em que elas valem; o operador as cria, desfaz alterações manuais e as remove quando o namespace sai da lista.
+
+    - **Descobre os IPs do cluster**, para as regras de saída acompanharem os nós, a API e as rotas.
+    - **Interface web** com o login do OpenShift.
+    - **Trava**: só administradores alteram NetworkPolicies.
+    - **Testes** com conexões reais, **painel de efetividade** e **auditoria**.
+    - **Descoberta de tráfego**, que gera as policies a partir do que um namespace usa.
+
+    ## Depois de instalar
+
+    Instalar por esta tela só coloca o instalador no cluster. O operador é criado quando você preenche o formulário **Instalação do NetPol Operator**, que o console oferece em seguida. É nele que ficam as opções: volume, trava, testes, painel e descoberta.
+
+    Use o namespace sugerido, `netpol-operator-system`.
+
+    ## Outro operador necessário
+
+    Só a **descoberta de tráfego** precisa de outro operador, o [Network Observability](https://docs.redhat.com/pt-br/documentation/openshift_container_platform/4.22/html/network_observability/installing-network-observability-operators), da Red Hat. Ele não é instalado junto. O [guia](https://github.com/luizfao/netpol-operator/blob/main/docs/descoberta.md) mostra como ligar os dois.
+
+    ## Antes de remover
+
+    Apague o `NetPolOperator` antes de desinstalar. Senão o operador e as travas continuam no cluster. Apagar os perfis (`NetworkPolicyProfile`) apaga as policies que eles criaram.
+  icon:
+  - base64data: PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCAxNiAxNiI+PHBhdGggZmlsbD0iIzBiNWNhZCIgZD0iTTggMGw3IDN2NWMwIDQtMyA3LTcgOC00LTEtNy00LTctOFYzeiIvPjxwYXRoIHN0cm9rZT0iI2ZmZiIgc3Ryb2tlLXdpZHRoPSIxLjYiIGZpbGw9Im5vbmUiIGQ9Ik00LjUgOGwyLjUgMi41IDQuNS01Ii8+PC9zdmc+Cg==
+    mediatype: image/svg+xml
+  keywords:
+  - networkpolicy
+  - segurança
+  - security
+  - rede
+  - egress
+  links:
+  - name: Documentação
+    url: https://github.com/luizfao/netpol-operator
+  maintainers:
+  - name: luizfao
+    email: luizfao@users.noreply.github.com
+  provider:
+    name: luizfao
+    url: https://github.com/luizfao
+  maturity: alpha
+  minKubeVersion: 1.30.0
+  installModes:
+  - type: OwnNamespace
+    supported: false
+  - type: SingleNamespace
+    supported: false
+  - type: MultiNamespace
+    supported: false
+  - type: AllNamespaces
+    supported: true
+  apiservicedefinitions: {}
+  customresourcedefinitions:
+    owned:
+    - kind: NetPolOperator
+      name: netpoloperators.netpol.luizfao.github.io
+      version: v1alpha1
+      displayName: Instalação do NetPol Operator
+      description: |-
+        Cria o operador com as opções escolhidas. Só existe uma, com o nome `cluster`.
+
+        A **descoberta de tráfego** precisa do operador [Network Observability](https://docs.redhat.com/pt-br/documentation/openshift_container_platform/4.22/html/network_observability/installing-network-observability-operators), que se instala à parte. Veja [como ligar os dois](https://github.com/luizfao/netpol-operator/blob/main/docs/descoberta.md). As outras opções não dependem de nenhum operador.
+      specDescriptors:
+      - path: networkPolicyGuard
+        displayName: Trava de NetworkPolicies
+        description: Só administradores criam, alteram ou apagam NetworkPolicies, no cluster inteiro. Desligue se times ou pipelines gerenciam as próprias policies.
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:booleanSwitch
+      - path: webInterface
+        displayName: Interface web
+        description: Telas para criar perfis e acompanhar as policies, com o login do OpenShift.
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:booleanSwitch
+      - path: storage
+        displayName: Guardar os dados em um volume
+        description: Mantém a auditoria, as coletas de tráfego e a primeira medição do painel. Desligado, tudo fica em memória e se perde quando o operador reinicia.
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:booleanSwitch
+      - path: storageSize
+        displayName: Tamanho do volume
+        description: Por exemplo, 5Gi. Pode aumentar depois, se a StorageClass permitir. Não diminui.
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:text
+        - urn:alm:descriptor:com.tectonic.ui:fieldDependency:storage:true
+      - path: storageClassName
+        displayName: StorageClass
+        description: Vazio usa a padrão do cluster. Só vale na criação do volume.
+        x-descriptors:
+        - urn:alm:descriptor:io.kubernetes:StorageClass
+        - urn:alm:descriptor:com.tectonic.ui:fieldDependency:storage:true
+      - path: auditWebhook
+        displayName: Identificar o autor das alterações
+        description: Registra na auditoria o usuário que alterou perfis e NetworkPolicies por oc ou pelo console. Desligado, essas alterações aparecem sem o autor.
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:booleanSwitch
+      - path: auditRetentionDays
+        displayName: Dias de auditoria
+        description: Tempo que os registros ficam no volume. 0 guarda para sempre.
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:number
+        - urn:alm:descriptor:com.tectonic.ui:fieldDependency:storage:true
+      - path: policyTests
+        displayName: Testes das policies
+        description: Confere as policies com conexões reais. Permite ao operador criar pods de teste nos namespaces, limitados por uma trava.
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:booleanSwitch
+      - path: effectivenessPanel
+        displayName: Painel de efetividade
+        description: Mostra o que as policies protegem e bloqueiam. Exige OVN-Kubernetes. Permite ao operador listar pods, ler os logs do OVN e mudar uma anotação dos namespaces.
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:booleanSwitch
+      - path: trafficDiscovery
+        displayName: Descoberta de tráfego
+        description: "Registra com quem um namespace se comunica e gera as policies.\nPRECISA DE OUTRO OPERADOR: o Network Observability, da Red Hat, que não é instalado por aqui.\nInstale-o: https://docs.redhat.com/pt-br/documentation/openshift_container_platform/4.22/html/network_observability/installing-network-observability-operators \nDepois, siga o guia. Sem os passos dele no FlowCollector (envio, rede e filtro de namespaces), a coleta fica vazia ou incompleta: https://github.com/luizfao/netpol-operator/blob/main/docs/descoberta.md"
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:booleanSwitch
+      - path: flowCollectorNamespace
+        displayName: Namespace do Network Observability
+        description: O spec.namespace do FlowCollector. Só ele pode enviar tráfego à descoberta.
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:text
+        - urn:alm:descriptor:com.tectonic.ui:fieldDependency:trafficDiscovery:true
+      - path: resources
+        displayName: CPU e memória do operador
+        description: Vazio usa 10m e 64Mi, com limite de 500m e 512Mi.
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:resourceRequirements
+        - urn:alm:descriptor:com.tectonic.ui:advanced
+      - path: oauthProxyImage
+        displayName: Imagem do oauth-proxy
+        description: Só para clusters sem acesso a registry.redhat.io. Vazio usa a do pacote.
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:text
+        - urn:alm:descriptor:com.tectonic.ui:advanced
+      - path: debugLogs
+        displayName: Logs detalhados
+        description: Em texto, no lugar de JSON.
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:booleanSwitch
+        - urn:alm:descriptor:com.tectonic.ui:advanced
+      statusDescriptors:
+      - path: url
+        displayName: Interface web
+        description: Endereço da interface.
+        x-descriptors:
+        - urn:alm:descriptor:org.w3:link
+      - path: conditions
+        displayName: Situação
+        description: O que está instalado e o que falta.
+        x-descriptors:
+        - urn:alm:descriptor:io.kubernetes.conditions
+    - kind: NetworkPolicyProfile
+      name: networkpolicyprofiles.netpol.luizfao.github.io
+      version: v1alpha1
+      displayName: Perfil de NetworkPolicy
+      description: Policies e a lista de namespaces em que elas valem. A interface web é o jeito mais simples de criar um.
+    - kind: NetworkPolicyTest
+      name: networkpolicytests.netpol.luizfao.github.io
+      version: v1alpha1
+      displayName: Teste de NetworkPolicy
+      description: Testa, com conexões reais, as NetworkPolicies em vigor em um namespace.
+  install:
+    spec:
+      deployments: null
+    strategy: ''
+  version: 0.0.0

@@ -13,6 +13,10 @@ O projeto segue a estrutura do [Operator SDK](https://sdk.operatorframework.io/)
 | `internal/discovery` | Recebimento, coleta e exportação da [descoberta de tráfego](descoberta.md) |
 | `internal/audit` | Registro, webhook e comparação da [auditoria](auditoria.md) |
 | `internal/effectiveness` | Cobertura e leitura do log do OVN do [painel de efetividade](efetividade.md) |
+| `internal/install` | [Instalador do catálogo](catalogo.md): cria o operador conforme as opções. `manifests.yaml` é gerado por `make operand`. |
+| `config/olm`, `config/manifests` | O que vai no pacote do OLM, com os textos do formulário |
+| `config/operand` | O que o instalador cria |
+| `catalog` | Versões do catálogo e a imagem dele |
 | `config/openshift` | Instalação completa no OpenShift, sem volume (`STORAGE=false`) |
 | `config/openshift-storage` | A mesma, com volume (`config/storage`). É a instalação padrão. |
 | `config/openshift-discovery` | A instalação completa com a descoberta de tráfego (`config/discovery`) |
@@ -28,7 +32,8 @@ O projeto segue a estrutura do [Operator SDK](https://sdk.operatorframework.io/)
 make test                 # testes com kube-apiserver e etcd reais (envtest)
 make lint
 make vuln                 # vulnerabilidades conhecidas no Go e nas dependências
-make manifests generate   # depois de mudar api/ ou os marcadores +kubebuilder
+make manifests generate   # depois de mudar api/, config/ ou os marcadores +kubebuilder
+make bundle               # gera e valida o pacote do OLM em bundle/
 ```
 
 O `make deploy-openshift` instala os manifestos como estão em `config/`, sem gerá-los de novo.
@@ -48,14 +53,16 @@ A `main` só recebe versões prontas. Para mudar algo:
 
 1. Crie um branch a partir da `main`.
 2. Suba a versão no `Makefile`, no `README.md` e no `docs/quickstart.md`: o último número para correções, o do meio para funções novas.
-3. Descreva a mudança no [CHANGELOG.md](../CHANGELOG.md).
-4. Com os testes do GitHub verdes, junte na `main` e crie a tag `vX.Y.Z` e a release.
-5. Confira em **Actions** se o workflow **Image** publicou `ghcr.io/luizfao/netpol-operator:vX.Y.Z`. O resumo dele mostra o digest, para [fixar a imagem](seguranca.md#antes-de-usar-em-produção).
+3. Em `catalog/template.yaml`, acrescente a versão ao canal, com a anterior em `replaces`, e o pacote dela.
+4. Descreva a mudança no [CHANGELOG.md](../CHANGELOG.md).
+5. Com os testes do GitHub verdes, junte na `main` e crie a tag `vX.Y.Z` e a release.
+6. Confira em **Actions** se o workflow **Image** publicou a imagem `ghcr.io/luizfao/netpol-operator:vX.Y.Z`, o pacote (`-bundle`) e o catálogo (`-catalog`). O resumo dele mostra o digest, para [fixar a imagem](seguranca.md#antes-de-usar-em-produção).
 
 A tag precisa ser igual à versão do `Makefile`; se não for, o workflow falha sem publicar. A imagem é só para `amd64`.
 
 ## Convenções
 
+- Um objeto novo em `config/` precisa de um componente em `internal/install/render.go`, ou os testes falham. Uma opção nova de instalação vai também para o `NetPolOperator` e para o CSV de `config/manifests/bases`.
 - Siga as [regras de segurança para mudanças](seguranca.md#regras-para-mudanças).
 - Uma decisão que muda a API, as permissões ou as dependências ganha um registro em [decisoes](decisoes/README.md).
 - Código que altera o cluster ou atende uma ação do usuário registra o resultado com `audit.Recorder`.

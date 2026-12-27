@@ -1,0 +1,16 @@
+# Aplique uma vez por cluster, como cluster-admin, para o operador aparecer na tela de operadores.
+apiVersion: operators.coreos.com/v1alpha1
+kind: CatalogSource
+metadata:
+  name: netpol-operator
+  namespace: openshift-marketplace
+spec:
+  sourceType: grpc
+  image: ghcr.io/luizfao/netpol-operator-catalog:latest
+  displayName: NetPol Operator
+  publisher: luizfao
+  grpcPodConfig:
+    securityContextConfig: restricted
+  updateStrategy:
+    registryPoll:
+      interval: 60m

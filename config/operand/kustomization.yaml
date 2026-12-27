@@ -1,0 +1,6 @@
+# O que o instalador do pacote OLM (internal/install) cria: a instalação completa. "make operand"
+# grava o resultado em internal/install/manifests.yaml, que vai dentro do binário. O que uma opção
+# desliga é retirado lá, e os papéis e CRDs vêm do pacote (config/olm).
+resources:
+- ../openshift-discovery-storage
+- test_access_guard.yaml

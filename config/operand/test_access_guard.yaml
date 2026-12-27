@@ -1,0 +1,31 @@
+# O OLM acrescenta a quem tem edit ou admin em um namespace o direito de criar qualquer recurso do
+# operador nele, inclusive NetworkPolicyTest. Um teste sonda a rede a partir do namespace do
+# operador, então aqui ele volta a ser só de quem edita perfis. A instalação por manifestos não dá
+# esse direito e não precisa desta trava. A interface exige a permissão no cluster todo e cria o teste com a conta do operador.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: netpol-operator-test-access
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["netpol.luizfao.github.io"]
+      apiVersions: ["*"]
+      operations: ["CREATE", "UPDATE"]
+      resources: ["networkpolicytests"]
+  matchConditions:
+  - name: nao-e-a-conta-do-operador
+    expression: "request.userInfo.username != 'system:serviceaccount:netpol-operator-system:netpol-operator-controller-manager'"
+  validations:
+  - expression: "authorizer.group('netpol.luizfao.github.io').resource('networkpolicyprofiles').check('update').allowed()"
+    reason: Forbidden
+    message: Só quem edita perfis (NetworkPolicyProfile) cria testes de policies. Peça a um administrador.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: netpol-operator-test-access
+spec:
+  policyName: netpol-operator-test-access
+  validationActions: ["Deny"]

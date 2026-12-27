@@ -1,0 +1,92 @@
+# Só os papéis da instalação completa. No pacote do OLM eles são fixos, e o instalador os associa à
+# conta do operador conforme as opções escolhidas. As Roles viram ClusterRoles porque o OLM não cria
+# Roles em outros namespaces; associadas por RoleBinding, continuam valendo só em um.
+resources:
+- ../../openshift-discovery-storage
+patches:
+- target: {kind: Role}
+  options: {allowKindChange: true}
+  patch: |-
+    - op: replace
+      path: /kind
+      value: ClusterRole
+    - op: remove
+      path: /metadata/namespace
+- target: {kind: Namespace}
+  patch: |-
+    $patch: delete
+    apiVersion: v1
+    kind: Namespace
+    metadata: {name: x}
+- target: {kind: Service}
+  patch: |-
+    $patch: delete
+    apiVersion: v1
+    kind: Service
+    metadata: {name: x}
+- target: {kind: ServiceAccount}
+  patch: |-
+    $patch: delete
+    apiVersion: v1
+    kind: ServiceAccount
+    metadata: {name: x}
+- target: {kind: PersistentVolumeClaim}
+  patch: |-
+    $patch: delete
+    apiVersion: v1
+    kind: PersistentVolumeClaim
+    metadata: {name: x}
+- target: {kind: Deployment}
+  patch: |-
+    $patch: delete
+    apiVersion: apps/v1
+    kind: Deployment
+    metadata: {name: x}
+- target: {kind: Route}
+  patch: |-
+    $patch: delete
+    apiVersion: route.openshift.io/v1
+    kind: Route
+    metadata: {name: x}
+- target: {kind: NetworkPolicy}
+  patch: |-
+    $patch: delete
+    apiVersion: networking.k8s.io/v1
+    kind: NetworkPolicy
+    metadata: {name: x}
+- target: {kind: CustomResourceDefinition}
+  patch: |-
+    $patch: delete
+    apiVersion: apiextensions.k8s.io/v1
+    kind: CustomResourceDefinition
+    metadata: {name: x}
+- target: {kind: ClusterRoleBinding}
+  patch: |-
+    $patch: delete
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: ClusterRoleBinding
+    metadata: {name: x}
+- target: {kind: RoleBinding}
+  patch: |-
+    $patch: delete
+    apiVersion: rbac.authorization.k8s.io/v1
+    kind: RoleBinding
+    metadata: {name: x}
+- target: {kind: ValidatingAdmissionPolicy}
+  patch: |-
+    $patch: delete
+    apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingAdmissionPolicy
+    metadata: {name: x}
+- target: {kind: ValidatingAdmissionPolicyBinding}
+  patch: |-
+    $patch: delete
+    apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingAdmissionPolicyBinding
+    metadata: {name: x}
+- target: {kind: ValidatingWebhookConfiguration}
+  patch: |-
+    $patch: delete
+    apiVersion: admissionregistration.k8s.io/v1
+    kind: ValidatingWebhookConfiguration
+    metadata: {name: x}

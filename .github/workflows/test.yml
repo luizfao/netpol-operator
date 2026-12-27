@@ -27,3 +27,5 @@ jobs:
         run: |
           go mod tidy -diff
           make test
+          git diff --exit-code   # arquivos gerados fora de dia
+          make bundle

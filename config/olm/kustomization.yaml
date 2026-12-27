@@ -1,0 +1,9 @@
+# O que o OLM instala: o instalador, os papéis e os CRDs. "make bundle" junta isto ao CSV de
+# config/manifests e gera o pacote. O resto quem cria é o instalador, porque o OLM não aceita
+# ValidatingAdmissionPolicy nem Route no pacote e não oferece opções na instalação.
+resources:
+- ../crd
+- ../crd/bases/netpol.luizfao.github.io_netpoloperators.yaml  # fora de config/crd: só a instalação pelo OLM o usa
+- roles
+- installer.yaml
+- installer_role.yaml

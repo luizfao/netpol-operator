@@ -1,0 +1,135 @@
+# Permissões do instalador. create não aceita resourceNames; os outros verbos só alcançam os objetos
+# do operador. Os testes do instalador rodam com este arquivo. Motivos em docs/decisoes/0020.
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: netpol-operator-installer
+rules:
+- apiGroups: ["netpol.luizfao.github.io"]
+  resources: ["netpoloperators"]
+  verbs: ["get", "list", "watch"]
+- apiGroups: ["netpol.luizfao.github.io"]
+  resources: ["netpoloperators/status"]
+  verbs: ["patch"]
+- apiGroups: ["storage.k8s.io"]
+  resources: ["storageclasses"]
+  verbs: ["list"]
+- apiGroups: ["admissionregistration.k8s.io"]
+  resources: ["validatingadmissionpolicies", "validatingadmissionpolicybindings", "validatingwebhookconfigurations"]
+  verbs: ["create"]
+- apiGroups: ["admissionregistration.k8s.io"]
+  resources: ["validatingadmissionpolicies", "validatingadmissionpolicybindings"]
+  resourceNames:
+  - netpol-operator-networkpolicy-guard
+  - netpol-operator-namespace-annotation
+  - netpol-operator-test-access
+  - netpol-operator-test-monitoring
+  - netpol-operator-test-pods
+  verbs: ["patch", "delete"]
+- apiGroups: ["admissionregistration.k8s.io"]
+  resources: ["validatingwebhookconfigurations"]
+  resourceNames: ["netpol-operator-audit"]
+  verbs: ["patch", "delete"]
+- apiGroups: ["rbac.authorization.k8s.io"]
+  resources: ["clusterrolebindings", "rolebindings"]
+  verbs: ["create"]
+- apiGroups: ["rbac.authorization.k8s.io"]
+  resources: ["clusterrolebindings"]
+  resourceNames:
+  - netpol-operator-manager-rolebinding
+  - netpol-operator-metrics-auth-rolebinding
+  - netpol-operator-discovery
+  - netpol-operator-effectiveness
+  - netpol-operator-tests
+  verbs: ["get", "patch", "delete"]
+- apiGroups: ["rbac.authorization.k8s.io"]
+  resources: ["rolebindings"]
+  resourceNames: ["netpol-operator-leader-election-rolebinding", "netpol-operator-ovn-logs"]
+  verbs: ["get", "patch", "delete"]
+# Associar estes papéis, e nenhum outro. O último é o do próprio instalador, abaixo. Eles vêm no pacote, e o instalador não pode alterá-los.
+- apiGroups: ["rbac.authorization.k8s.io"]
+  resources: ["clusterroles"]
+  resourceNames:
+  - netpol-operator-manager-role
+  - netpol-operator-metrics-auth-role
+  - netpol-operator-leader-election-role
+  - netpol-operator-discovery
+  - netpol-operator-effectiveness
+  - netpol-operator-ovn-logs
+  - netpol-operator-tests
+  - netpol-operator-installer-namespace
+  verbs: ["bind"]
+---
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRoleBinding
+metadata:
+  name: netpol-operator-installer
+roleRef:
+  apiGroup: rbac.authorization.k8s.io
+  kind: ClusterRole
+  name: netpol-operator-installer
+subjects:
+- kind: ServiceAccount
+  name: netpol-operator-installer
+  namespace: netpol-operator-system
+---
+# O que o instalador faz no próprio namespace. Ele mesmo se associa a este papel ao iniciar, com um
+# RoleBinding. Não pode ser uma Role: o operator-sdk a levaria para "permissions" do CSV, e o OLM
+# transforma essas permissões em permissões do cluster inteiro quando o operador vale para todos os
+# namespaces (ensureSingletonRBAC).
+apiVersion: rbac.authorization.k8s.io/v1
+kind: ClusterRole
+metadata:
+  name: netpol-operator-installer-namespace
+rules:
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  verbs: ["get", "list", "watch", "create"]
+- apiGroups: ["apps"]
+  resources: ["deployments"]
+  resourceNames: ["netpol-operator-controller-manager"]
+  verbs: ["patch", "delete"]
+- apiGroups: [""]
+  resources: ["serviceaccounts", "services", "persistentvolumeclaims", "secrets"]
+  verbs: ["create"]
+- apiGroups: [""]
+  resources: ["serviceaccounts"]
+  resourceNames: ["netpol-operator-controller-manager"]
+  verbs: ["patch"]
+- apiGroups: [""]
+  resources: ["services"]
+  resourceNames:
+  - netpol-operator-audit
+  - netpol-operator-controller-manager-metrics-service
+  - netpol-operator-flows
+  - netpol-operator-ui
+  verbs: ["patch", "delete"]
+- apiGroups: [""]
+  resources: ["persistentvolumeclaims"]
+  resourceNames: ["netpol-operator-data"]
+  verbs: ["get", "patch"]
+- apiGroups: ["route.openshift.io"]
+  resources: ["routes"]
+  verbs: ["create"]
+- apiGroups: ["route.openshift.io"]
+  resources: ["routes"]
+  resourceNames: ["netpol-operator-ui"]
+  verbs: ["patch", "delete"]
+- apiGroups: ["networking.k8s.io"]
+  resources: ["networkpolicies"]
+  verbs: ["create"]
+- apiGroups: ["networking.k8s.io"]
+  resources: ["networkpolicies"]
+  resourceNames: ["netpol-operator-ingress", "netpol-operator-flows"]
+  verbs: ["patch", "delete"]
+# Passar pela trava de NetworkPolicies neste namespace.
+- apiGroups: ["netpol.luizfao.github.io"]
+  resources: ["networkpolicies"]
+  verbs: ["manage"]
+# Eleição de líder.
+- apiGroups: ["coordination.k8s.io"]
+  resources: ["leases"]
+  verbs: ["get", "create", "update"]
+- apiGroups: ["events.k8s.io"]
+  resources: ["events"]
+  verbs: ["create", "patch"]
