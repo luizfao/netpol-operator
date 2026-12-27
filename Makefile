@@ -3,7 +3,7 @@
 # To re-generate a bundle for another specific version without changing the standard setup, you can:
 # - use the VERSION as arg of the bundle target (e.g make bundle VERSION=0.0.2)
 # - use environment variables to overwrite this value (e.g export VERSION=0.0.2)
-VERSION ?= 0.3.0
+VERSION ?= 0.3.1
 
 # CHANNELS define the bundle channels used in the bundle.
 # Add a new line here if you would like to change its default config. (E.g CHANNELS = "candidate,fast,stable")
@@ -53,13 +53,6 @@ OPERATOR_NAMESPACE = netpol-operator-system
 
 # Image URL to use all building/pushing image targets
 IMG ?= controller:latest
-
-# Get the currently used golang install path (in GOPATH/bin, unless GOBIN is set)
-ifeq (,$(shell go env GOBIN))
-GOBIN=$(shell go env GOPATH)/bin
-else
-GOBIN=$(shell go env GOBIN)
-endif
 
 # CONTAINER_TOOL defines the container tool to be used for building images.
 # Be aware that the target commands are only tested with Docker which is
@@ -230,14 +223,15 @@ deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in
 # use OVERLAY=config/openshift-discovery-storage.
 OVERLAY ?= config/openshift
 
+# Os alvos de instalação usam só o kustomize embutido no oc, para não exigir Go. Depois de mudar api/ ou
+# os marcadores +kubebuilder, rode antes "make manifests".
 .PHONY: deploy-openshift
-deploy-openshift: manifests kustomize ## Install operator, web UI and NetworkPolicy guard on the current OpenShift context.
-	cd config/manager && $(KUSTOMIZE) edit set image controller=${IMG}
+deploy-openshift: ## Install operator, web UI and NetworkPolicy guard on the current OpenShift context.
 	$(KUBECTL) create namespace $(OPERATOR_NAMESPACE) --dry-run=client -o yaml | $(KUBECTL) apply -f -
 	@$(KUBECTL) -n $(OPERATOR_NAMESPACE) get secret netpol-operator-ui-cookie >/dev/null 2>&1 || \
 		openssl rand -hex 16 | tr -d '\n' | \
 		$(KUBECTL) -n $(OPERATOR_NAMESPACE) create secret generic netpol-operator-ui-cookie --from-file=cookie=/dev/stdin
-	$(KUSTOMIZE) build $(OVERLAY) | $(KUBECTL) apply -f -
+	$(KUBECTL) kustomize $(OVERLAY) | sed "s#image: controller:latest#image: $(IMG)#" | $(KUBECTL) apply -f -
 
 .PHONY: deploy-openshift-discovery
 deploy-openshift-discovery: OVERLAY = config/openshift-discovery
@@ -251,8 +245,8 @@ discovery-token:
 		$(KUBECTL) -n $(OPERATOR_NAMESPACE) create secret generic netpol-operator-flows-token --from-file=token=/dev/stdin
 
 .PHONY: undeploy
-undeploy: kustomize ## Undeploy controller from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
-	$(KUSTOMIZE) build config/default | $(KUBECTL) delete --ignore-not-found=$(ignore-not-found) -f -
+undeploy: ## Undeploy controller from the K8s cluster specified in ~/.kube/config. Call with ignore-not-found=true to ignore resource not found errors during deletion.
+	$(KUBECTL) kustomize config/default | $(KUBECTL) delete --ignore-not-found=$(ignore-not-found) -f -
 
 ##@ Dependencies
 
