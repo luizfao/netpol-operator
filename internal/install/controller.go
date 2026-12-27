@@ -292,11 +292,11 @@ func (r *Reconciler) trafficSource(in *v1alpha1.NetPolOperator) error {
 	}
 	c := metav1.Condition{Type: v1alpha1.ConditionTrafficSource, ObservedGeneration: in.Generation,
 		Status: metav1.ConditionTrue, Reason: "NetworkObservabilityInstalled",
-		Message: "O Network Observability está instalado. Falta configurar o envio no FlowCollector, se ainda não o fez: " + DiscoveryGuideURL}
+		Message: "O Network Observability está instalado. Se ainda não o fez, configure o envio, a rede e o filtro de namespaces no FlowCollector: " + DiscoveryGuideURL}
 	if _, err := r.Discovery.ServerResourcesForGroupVersion(flowCollectorAPI); apierrors.IsNotFound(err) {
 		c.Status, c.Reason = metav1.ConditionFalse, "NetworkObservabilityMissing"
 		c.Message = "A descoberta de tráfego precisa do operador Network Observability, da Red Hat. Instale-o: " + ObservabilityURL +
-			" e depois configure o envio: " + DiscoveryGuideURL
+			" e depois configure o FlowCollector: " + DiscoveryGuideURL
 	} else if err != nil {
 		return err
 	}

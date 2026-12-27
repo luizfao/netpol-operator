@@ -130,7 +130,7 @@ spec:
         - urn:alm:descriptor:com.tectonic.ui:booleanSwitch
       - path: trafficDiscovery
         displayName: Descoberta de tráfego
-        description: "Registra com quem um namespace se comunica e gera as policies.\nPRECISA DE OUTRO OPERADOR: o Network Observability, da Red Hat, que não é instalado por aqui.\nInstale-o: https://docs.redhat.com/pt-br/documentation/openshift_container_platform/4.22/html/network_observability/installing-network-observability-operators \nDepois, ligue-o a este operador: https://github.com/luizfao/netpol-operator/blob/main/docs/descoberta.md"
+        description: "Registra com quem um namespace se comunica e gera as policies.\nPRECISA DE OUTRO OPERADOR: o Network Observability, da Red Hat, que não é instalado por aqui.\nInstale-o: https://docs.redhat.com/pt-br/documentation/openshift_container_platform/4.22/html/network_observability/installing-network-observability-operators \nDepois, siga o guia. Sem os passos dele no FlowCollector (envio, rede e filtro de namespaces), a coleta fica vazia ou incompleta: https://github.com/luizfao/netpol-operator/blob/main/docs/descoberta.md"
         x-descriptors:
         - urn:alm:descriptor:com.tectonic.ui:booleanSwitch
       - path: flowCollectorNamespace
