@@ -20,6 +20,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/predicate"
 
 	"github.com/luizfao/netpol-operator/api/v1alpha1"
+	"github.com/luizfao/netpol-operator/internal/audit"
 	"github.com/luizfao/netpol-operator/internal/nettest"
 )
 
@@ -41,6 +42,10 @@ type NetworkPolicyTestReconciler struct {
 	OperatorNamespace string
 	Image             string
 	PullPolicy        corev1.PullPolicy
+	// Monitoring permite ao teste trocar o monitoramento do namespace. Exige as permissões de
+	// config/effectiveness.
+	Monitoring bool
+	Audit      audit.Recorder
 }
 
 // errTest é uma falha que não se resolve tentando de novo.
@@ -50,6 +55,9 @@ func (e errTest) Error() string { return e.msg }
 
 // SetupWithManager registra o controller.
 func (r *NetworkPolicyTestReconciler) SetupWithManager(mgr ctrl.Manager) error {
+	if r.Audit == nil {
+		r.Audit = audit.Discard{}
+	}
 	return ctrl.NewControllerManagedBy(mgr).
 		For(&v1alpha1.NetworkPolicyTest{}, builder.WithPredicates(predicate.GenerationChangedPredicate{})).
 		Named("networkpolicytest").
@@ -69,6 +77,9 @@ func (r *NetworkPolicyTestReconciler) Reconcile(ctx context.Context, req ctrl.Re
 		}
 		if err := r.cleanup(ctx, &t); err != nil {
 			return ctrl.Result{}, err
+		}
+		if wait, err := r.restoreMonitoring(ctx, &t); err != nil || wait > 0 {
+			return ctrl.Result{RequeueAfter: wait}, err
 		}
 		controllerutil.RemoveFinalizer(&t, testFinalizer)
 		return ctrl.Result{}, r.Update(ctx, &t)
@@ -113,6 +124,9 @@ func (r *NetworkPolicyTestReconciler) advance(ctx context.Context, t *v1alpha1.N
 		return false, errTest{"o namespace do operador serve de controle e não pode ser testado"}
 	}
 	if err := r.checkLabels(ctx, t); err != nil {
+		return false, err
+	}
+	if ready, err := r.applyMonitoring(ctx, t); err != nil || !ready {
 		return false, err
 	}
 	listening := map[string]*corev1.Pod{}

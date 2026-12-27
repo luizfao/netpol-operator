@@ -19,6 +19,8 @@ const when = (t) => new Date(t).toLocaleString('pt-BR', { dateStyle: 'short', ti
 const subtle = (...text) => h('div', { class: 'app-subtle' }, text);
 const percent = (n, total) => (total ? Math.floor((100 * n) / total) : 0);
 
+const LIMIT = 'O OVN registra até 20 mensagens por segundo em cada nó, somando todos os namespaces, e o que passar disso se perde.';
+
 // setMonitoring liga ou desliga o registro do OVN. Num namespace da plataforma, confirma antes.
 async function setMonitoring({ name, system, policies }, logging, done) {
   const save = async () => {
@@ -29,7 +31,26 @@ async function setMonitoring({ name, system, policies }, logging, done) {
         : `Monitoramento ligado em ${name}. ${saved.allowed ? 'Bloqueios e liberações' : 'Os bloqueios'} aparecem em alguns segundos.`);
   };
   if (logging.enabled && system) {
-    dialog(`Monitorar ${name}?`, h('p', {}, 'Este namespace é da plataforma e pode ter muito tráfego. O OVN registra até 20 mensagens por segundo em cada nó, somando todos os namespaces, e este pode ocupar o limite dos outros.'), 'Monitorar', save);
+    dialog(`Monitorar ${name}?`, h('p', {}, `Este namespace é da plataforma e pode ter muito tráfego. ${LIMIT}`), 'Monitorar', save);
+  } else await save();
+}
+
+// monitorAll liga ou desliga o monitoramento de vários namespaces, cada um com { name, system, logging }.
+export async function monitorAll(namespaces, enabled, done) {
+  const save = async () => {
+    const failed = [];
+    for (const n of namespaces) {
+      try {
+        n.logging = await api('PUT', path(n.name, '/monitoring'), { enabled, allowed: n.logging.allowed });
+      } catch (e) { failed.push(`${n.name} (${e.message})`); }
+    }
+    done();
+    if (failed.length) throw new Error(`O monitoramento não mudou em ${failed.join(', ')}.`);
+    notice(`Monitoramento ${enabled ? 'ativado' : 'desativado'} em ${plural(namespaces.length, 'namespace', 'namespaces')}.${enabled ? ' Os bloqueios aparecem em Efetividade.' : ''}`);
+  };
+  const system = namespaces.filter((n) => n.system).map((n) => n.name);
+  if (enabled && system.length) {
+    dialog('Monitorar namespaces da plataforma?', h('p', {}, `${system.join(', ')} ${system.length > 1 ? 'são' : 'é'} da plataforma e ${system.length > 1 ? 'podem' : 'pode'} ter muito tráfego. ${LIMIT}`), 'Monitorar', save);
   } else await save();
 }
 

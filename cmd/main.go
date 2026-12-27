@@ -270,7 +270,7 @@ func main() {
 		os.Exit(1)
 	}
 	if policyTests {
-		if err := setupPolicyTests(mgr, operatorNamespace, discover); err != nil {
+		if err := setupPolicyTests(mgr, operatorNamespace, discover, effect, auditStore); err != nil {
 			setupLog.Error(err, "unable to create controller", "controller", "NetworkPolicyTest")
 			os.Exit(1)
 		}
@@ -418,6 +418,7 @@ func setupAudit(mgr ctrl.Manager, dataDir string, retentionDays int, withWebhook
 // setupPolicyTests usa nos pods de teste a mesma imagem em que o operador está rodando.
 func setupPolicyTests(
 	mgr ctrl.Manager, ns string, discover func(context.Context) (*cluster.Facts, error),
+	monitoring bool, recorder audit.Recorder,
 ) error {
 	host, err := os.Hostname()
 	if err != nil {
@@ -435,9 +436,9 @@ func setupPolicyTests(
 	return (&controller.NetworkPolicyTestReconciler{
 		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(),
 		Planner:           nettest.Planner{Reader: mgr.GetAPIReader(), Resolver: net.DefaultResolver, Discover: discover},
-		OperatorNamespace: ns,
-		Image:             self.Spec.Containers[i].Image,
-		PullPolicy:        self.Spec.Containers[i].ImagePullPolicy,
+		OperatorNamespace: ns, Monitoring: monitoring, Audit: recorder,
+		Image:      self.Spec.Containers[i].Image,
+		PullPolicy: self.Spec.Containers[i].ImagePullPolicy,
 	}).SetupWithManager(mgr)
 }
 

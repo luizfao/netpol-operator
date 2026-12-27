@@ -15,6 +15,7 @@ import (
 	"sigs.k8s.io/controller-runtime/pkg/client"
 
 	"github.com/luizfao/netpol-operator/internal/cluster"
+	"github.com/luizfao/netpol-operator/internal/effectiveness"
 	"github.com/luizfao/netpol-operator/internal/profile"
 )
 
@@ -31,6 +32,8 @@ type Cluster struct {
 type Namespace struct {
 	Name   string `json:"name"`
 	System bool   `json:"system"`
+	// Logging é a situação do monitoramento de bloqueios; nulo com o painel de efetividade desligado.
+	Logging *effectiveness.Logging `json:"logging,omitempty"`
 }
 
 // Service é um destino pronto para egress.
@@ -69,7 +72,12 @@ func (s *Server) inventory(ctx context.Context) (*Cluster, error) {
 		}
 	}
 	for _, n := range namespaces.Items {
-		out.Namespaces = append(out.Namespaces, Namespace{Name: n.Name, System: profile.IsSystem(n.Name, s.OperatorNamespace)})
+		item := Namespace{Name: n.Name, System: profile.IsSystem(n.Name, s.OperatorNamespace)}
+		if s.Effect != nil {
+			logging := effectiveness.LoggingOf(n.Annotations)
+			item.Logging = &logging
+		}
+		out.Namespaces = append(out.Namespaces, item)
 	}
 
 	bySvc := map[string][]discoveryv1.EndpointSlice{}

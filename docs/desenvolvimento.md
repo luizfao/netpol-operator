@@ -13,13 +13,13 @@ O projeto segue a estrutura do [Operator SDK](https://sdk.operatorframework.io/)
 | `internal/discovery` | Recebimento, coleta e exportação da [descoberta de tráfego](descoberta.md) |
 | `internal/audit` | Registro, webhook e comparação da [auditoria](auditoria.md) |
 | `internal/effectiveness` | Cobertura e leitura do log do OVN do [painel de efetividade](efetividade.md) |
-| `config/openshift` | Instalação completa no OpenShift |
-| `config/openshift-storage` | A mesma, com volume (`config/storage`) |
+| `config/openshift` | Instalação completa no OpenShift, sem volume (`STORAGE=false`) |
+| `config/openshift-storage` | A mesma, com volume (`config/storage`). É a instalação padrão. |
 | `config/openshift-discovery` | A instalação completa com a descoberta de tráfego (`config/discovery`) |
-| `config/openshift-discovery-storage` | A mesma, com volume |
+| `config/openshift-discovery-storage` | A mesma, com volume. É o padrão de `make deploy-openshift-discovery`. |
 | `config/audit` | Webhook, papel e NetworkPolicy da auditoria |
 | `config/admission` | Trava de NetworkPolicies |
-| `config/tests` | Permissões dos testes de policies e trava dos pods deles |
+| `config/tests` | Permissões dos testes de policies e as travas dos pods e do monitoramento |
 | `config/effectiveness` | Permissões do painel de efetividade e trava das anotações |
 
 ## Comandos

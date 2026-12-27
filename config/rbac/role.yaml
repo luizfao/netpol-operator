@@ -27,6 +27,7 @@ rules:
   resourceNames:
   - netpol-operator-namespace-annotation
   - netpol-operator-networkpolicy-guard
+  - netpol-operator-test-monitoring
   - netpol-operator-test-pods
   resources:
   - validatingadmissionpolicies

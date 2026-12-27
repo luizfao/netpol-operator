@@ -1,4 +1,5 @@
-# Instalação completa no OpenShift: operador, interface com login e trava de NetworkPolicies.
+# Instalação no OpenShift: operador, interface com login e trava de NetworkPolicies. Sozinha, guarda
+# tudo em memória; a instalação padrão, config/openshift-storage, acrescenta o volume.
 # Para instalar sem a trava, retire ../admission.
 # Para instalar sem os testes, retire ../tests e --enable-policy-tests de args_patch.yaml.
 # Sem OVN-Kubernetes, ou para instalar sem o painel de efetividade, retire ../effectiveness e

@@ -1,4 +1,4 @@
-# Volume opcional para dados que devem sobreviver a reinícios. Usado por config/openshift-storage.
+# Volume para os dados que devem sobreviver a reinícios. A instalação padrão o usa; ver STORAGE no Makefile.
 apiVersion: kustomize.config.k8s.io/v1alpha1
 kind: Component
 resources:

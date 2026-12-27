@@ -110,6 +110,7 @@ spec:
   destinations:            # opcional, além dos destinos padrão
   - {host: registry.redhat.io, port: 443}
   podLabels: {app: loja}   # opcional, para policies que escolhem pods por label
+  monitoring: true         # opcional: monitora os bloqueios só durante o teste; false pausa o monitoramento
 ```
 
 ```sh
@@ -129,11 +130,13 @@ Ele testa a saída para o DNS, a API, as rotas, os nós, outro namespace e os de
 
 Com `podLabels`, os pods de teste não recebem tráfego da aplicação: eles nunca ficam prontos. O teste é recusado se um Service com `publishNotReadyAddresses: true` selecionar esses labels, como os que formam o cluster do JBoss EAP. Nesse caso, deixe `podLabels` de fora: as policies que valem para todos os pods e a entrada nos pods da aplicação são testadas mesmo assim.
 
+O seletor **Monitorar os bloqueios durante o teste** liga ou desliga o [monitoramento](efetividade.md) do namespace. No fim, ele volta a como estava, e os bloqueios registrados ficam em **Efetividade** por 24 horas. Ligado, mostra o que cada conexão do teste gerou no log do OVN. Desligado, evita que as conexões do teste entrem na contagem de um namespace já monitorado, mas os outros bloqueios desse período também ficam sem registro. Por YAML, sem o campo `monitoring`, o teste não mexe no monitoramento.
+
 A entrada vinda do router e do monitoramento não é testada. Confira a Route da aplicação à parte.
 
 ## Acompanhar os bloqueios
 
-Em **Efetividade**, ligue a chave do namespace para ver o que as policies bloqueiam, com origem, destino e porta. A tela também mostra quanto do cluster está protegido e o que mudou desde a instalação. Veja [Efetividade das policies](efetividade.md).
+Em **Namespaces**, selecione os namespaces e clique em **Ativar monitoramento**, ou ligue a chave em **Efetividade**, para ver o que as policies bloqueiam, com origem, destino e porta. A tela também mostra quanto do cluster está protegido e o que mudou desde a instalação. Veja [Efetividade das policies](efetividade.md).
 
 ## Resolver problemas
 

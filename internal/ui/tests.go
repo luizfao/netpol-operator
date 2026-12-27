@@ -59,6 +59,15 @@ func (s *Server) createTest(r *http.Request, u *authnv1.UserInfo) (any, error) {
 	if err := decode(r.Body, &t.Spec); err != nil {
 		return nil, err
 	}
+	if t.Spec.Monitoring != nil {
+		if s.Effect == nil {
+			return nil, &httpError{http.StatusUnprocessableEntity, "o painel de efetividade está desligado neste operador, e o monitoramento depende dele"}
+		}
+		// O operador é quem cria o teste, então a trava do cluster não vê o usuário.
+		if _, err := s.requireManage(r, u); err != nil {
+			return nil, err
+		}
+	}
 	err := s.Client.Create(r.Context(), t)
 	s.recordChange(r, u, nil, t, err)
 	return t, err

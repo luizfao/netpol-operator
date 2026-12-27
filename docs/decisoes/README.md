@@ -21,3 +21,5 @@ Cada arquivo registra uma decisão, o motivo e o que se perde com ela. Para muda
 | [0015](0015-licenca-apache.md) | Licença Apache 2.0 | Aceita |
 | [0016](0016-efetividade.md) | Medir a efetividade pelo log do OVN e pelo estado do cluster | Aceita |
 | [0017](0017-imagem-no-ghcr.md) | Publicar a imagem no ghcr.io pelo GitHub Actions | Aceita |
+| [0018](0018-monitoramento-nos-testes.md) | Trocar o monitoramento durante um teste | Aceita |
+| [0019](0019-volume-por-padrao.md) | Instalar com volume por padrão | Aceita |

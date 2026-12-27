@@ -74,6 +74,9 @@ func TestEffectiveness(t *testing.T) {
 	if code, _ := call(t, off, "admin-token", "GET", "effectiveness", ""); code != 404 {
 		t.Errorf("painel desligado: %d", code)
 	}
+	if code, _ := call(t, off, "admin-token", "POST", "namespaces/loja/tests", `{"monitoring":true}`); code != 422 {
+		t.Errorf("teste com monitoramento e painel desligado: %d", code)
+	}
 	operator := as(operatorAccount)
 	s.Client = operator
 	s.Effect = &effectiveness.Monitor{Client: operator, Pods: operator}
@@ -148,12 +151,33 @@ func TestEffectiveness(t *testing.T) {
 		t.Errorf("o painel do administrador deveria ter tudo: %s", body)
 	}
 
+	checkTestMonitoring(t, root, srv)
 	checkDriftCache(t, s, policy)
 	if code, body := call(t, srv, "user-token", "PUT", "effectiveness/loja/monitoring", `{"enabled":false,"allowed":false}`); code != 200 || annotation("loja") != "" {
 		t.Errorf("desligar: %d %s", code, body)
 	}
 	checkMonitoringAudit(t, s.Audit)
 	checkNamespaceGuard(t, root, operator)
+}
+
+// Trocar o monitoramento em um teste exige gerenciar as policies do namespace, além de criar testes.
+func checkTestMonitoring(t *testing.T, root client.Client, srv *httptest.Server) {
+	t.Helper()
+	ctx := context.Background()
+	must(t, root.Create(ctx, &rbacv1.ClusterRole{ObjectMeta: metav1.ObjectMeta{Name: "testador"}, Rules: []rbacv1.PolicyRule{{
+		APIGroups: []string{"netpol.luizfao.github.io"}, Resources: []string{"networkpolicytests"}, Verbs: []string{"create"}}}}))
+	must(t, root.Create(ctx, &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "testador"},
+		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "testador"},
+		Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: "Group", Name: "time-loja"}}}))
+	waitFor(t, func() bool {
+		code, _ := call(t, srv, "user-token", "POST", "namespaces/financeiro/tests", `{}`)
+		return code == 200
+	})
+	for ns, want := range map[string]int{"financeiro": 403, "loja": 200} {
+		if code, body := call(t, srv, "user-token", "POST", "namespaces/"+ns+"/tests", `{"monitoring":true}`); code != want {
+			t.Errorf("teste com monitoramento em %s: %d, esperava %d (%s)", ns, code, want, body)
+		}
+	}
 }
 
 func checkDriftCache(t *testing.T, s *Server, policy audit.Object) {
