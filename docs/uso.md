@@ -127,7 +127,7 @@ Ele testa a saída para o DNS, a API, as rotas, os nós, outro namespace e os de
 
 `Pass` significa que o tráfego segue as policies, não que elas sejam suficientes. Confira também a coluna do esperado: um `Allowed` para a API pode ser exatamente o que você quer fechar.
 
-Com `podLabels`, os pods de teste não recebem tráfego da aplicação: eles nunca ficam prontos. O teste é recusado se um Service enviar tráfego a pods que não estão prontos.
+Com `podLabels`, os pods de teste não recebem tráfego da aplicação: eles nunca ficam prontos. O teste é recusado se um Service com `publishNotReadyAddresses: true` selecionar esses labels, como os que formam o cluster do JBoss EAP. Nesse caso, deixe `podLabels` de fora: as policies que valem para todos os pods e a entrada nos pods da aplicação são testadas mesmo assim.
 
 A entrada vinda do router e do monitoramento não é testada. Confira a Route da aplicação à parte.
 

@@ -108,6 +108,13 @@ type namespaceLog struct {
 	skipped int
 }
 
+// position marca até onde um log foi lido. O CRI-O dá a mesma data às linhas que recebe juntas,
+// então a data não basta: seen conta as linhas já lidas com ela.
+type position struct {
+	at   time.Time
+	seen int
+}
+
 // Source é a situação da leitura do log.
 type Source struct {
 	// Active é falso quando nenhum namespace é monitorado e, por isso, nada é lido.
@@ -141,8 +148,8 @@ type Monitor struct {
 	source     Source
 	total      int
 	unresolved bool
-	// positions é a data da última linha lida de cada pod, para não somar nada duas vezes.
-	positions map[string]time.Time
+	// positions é até onde o log de cada pod foi lido, para não somar nada duas vezes.
+	positions map[string]position
 	baseline  *Baseline
 
 	podsOnce sync.Once
@@ -251,24 +258,24 @@ func (m *Monitor) targets(ctx context.Context) (nodes []string, active bool, err
 func (m *Monitor) follow(ctx context.Context, name string) {
 	log := logf.FromContext(ctx).WithName("effectiveness")
 	m.mu.Lock()
-	since, ok := m.positions[name]
+	pos, ok := m.positions[name]
 	m.mu.Unlock()
 	if !ok {
-		since = m.clock().Add(-Window)
+		pos.at = m.clock().Add(-Window)
 	}
 	wait := retryMin
 	for ctx.Err() == nil {
-		stream, err := m.Logs.Follow(ctx, name, since)
+		stream, err := m.Logs.Follow(ctx, name, pos.at)
 		if err == nil {
 			m.reading(1)
 			began := time.Now()
-			since, err = m.consume(stream, since)
+			pos, err = m.consume(stream, pos)
 			_ = stream.Close()
 			m.mu.Lock()
 			if m.positions == nil {
-				m.positions = map[string]time.Time{}
+				m.positions = map[string]position{}
 			}
-			m.positions[name] = since
+			m.positions[name] = pos
 			m.mu.Unlock()
 			m.reading(-1)
 			if time.Since(began) > retryMax {
@@ -296,7 +303,7 @@ func (m *Monitor) follow(ctx context.Context, name string) {
 func (m *Monitor) dropPositions(nodes []string) {
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	maps.DeleteFunc(m.positions, func(name string, _ time.Time) bool { return !slices.Contains(nodes, name) })
+	maps.DeleteFunc(m.positions, func(name string, _ position) bool { return !slices.Contains(nodes, name) })
 }
 
 func (m *Monitor) reading(n int) {
@@ -305,17 +312,18 @@ func (m *Monitor) reading(n int) {
 	m.source.Reading += n
 }
 
-// consume lê até o fim do log e devolve o instante da última linha. sinceTime só tem precisão
-// de segundos, então as linhas já vistas voltam na retomada e são puladas.
-func (m *Monitor) consume(r io.Reader, since time.Time) (time.Time, error) {
+// consume lê até o fim do log e devolve a nova posição. sinceTime só tem precisão de segundos,
+// então as linhas já vistas voltam na retomada, na mesma ordem, e são puladas.
+func (m *Monitor) consume(r io.Reader, pos position) (position, error) {
+	repeated, skip := pos.at, pos.seen
 	in := bufio.NewReaderSize(r, maxLine)
 	for {
 		raw, long, err := in.ReadLine()
 		if err == io.EOF {
-			return since, nil
+			return pos, nil
 		}
 		if err != nil {
-			return since, err
+			return pos, err
 		}
 		line := string(raw)
 		for long && err == nil { // uma linha gigante não é do OVN; descarta o resto
@@ -323,10 +331,17 @@ func (m *Monitor) consume(r io.Reader, since time.Time) (time.Time, error) {
 		}
 		stamp, text, _ := strings.Cut(line, " ")
 		at, err := time.Parse(time.RFC3339Nano, stamp)
-		if err != nil || !at.After(since) {
+		if err != nil || at.Before(pos.at) {
 			continue
 		}
-		since = at
+		if skip > 0 && at.Equal(repeated) {
+			skip--
+			continue
+		}
+		if at.After(pos.at) {
+			pos = position{at: at}
+		}
+		pos.seen++
 		if rec, ok := parseRecord(text); ok && at.Sub(rec.Time) < repeatedAfter {
 			m.add(&rec)
 		}
