@@ -108,7 +108,7 @@ func testAuditorRole(t *testing.T, srv *httptest.Server, c client.Client) {
 }
 
 func TestSafeCell(t *testing.T) {
-	for in, want := range map[string]string{"=1+1": "'=1+1", "@x": "'@x", "loja": "loja", "": ""} {
+	for in, want := range map[string]string{"=1+1": "'=1+1", "@x": "'@x", "loja": "loja", "": "", "a;=1+1": "a,=1+1", "\t=1": " =1", "\n@x": " @x"} {
 		if got := safeCell(in); got != want {
 			t.Errorf("%q: %q", in, got)
 		}

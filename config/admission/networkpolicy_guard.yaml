@@ -6,7 +6,8 @@
 #
 # Contas da plataforma (kube-system, openshift-*) ficam de fora: o garbage collector, o
 # controlador de namespaces, o OpenShift GitOps e os operadores da Red Hat precisam continuar
-# funcionando. Qualquer outra automação precisa receber um dos dois papéis.
+# funcionando. O controlador de templates é a exceção: ele cria objetos a pedido de usuários, então
+# segue a regra deles. Qualquer outra automação precisa receber um dos dois papéis.
 #
 # As policies que o operador criou só mudam pelo perfil, mesmo para quem tem o acesso por
 # namespace. A identificação é conferida antes e depois da mudança, para que ninguém a retire
@@ -28,7 +29,8 @@ spec:
     expression: >-
       !(request.userInfo.username in ['system:apiserver', 'system:kube-controller-manager']) &&
       !request.userInfo.username.startsWith('system:serviceaccount:kube-system:') &&
-      !request.userInfo.username.startsWith('system:serviceaccount:openshift-')
+      (!request.userInfo.username.startsWith('system:serviceaccount:openshift-') ||
+      request.userInfo.username == 'system:serviceaccount:openshift-infra:template-instance-controller')
   variables:
   - name: editaPerfis
     expression: authorizer.group('netpol.luizfao.github.io').resource('networkpolicyprofiles').check('update').allowed()

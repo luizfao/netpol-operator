@@ -1729,7 +1729,8 @@ spec:
   matchConditions:
   - expression: '!(request.userInfo.username in [''system:apiserver'', ''system:kube-controller-manager''])
       && !request.userInfo.username.startsWith(''system:serviceaccount:kube-system:'')
-      && !request.userInfo.username.startsWith(''system:serviceaccount:openshift-'')'
+      && (!request.userInfo.username.startsWith(''system:serviceaccount:openshift-'')
+      || request.userInfo.username == ''system:serviceaccount:openshift-infra:template-instance-controller'')'
     name: nao-e-conta-da-plataforma
   matchConstraints:
     resourceRules:

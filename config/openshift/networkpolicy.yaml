@@ -33,8 +33,7 @@ spec:
     ports:
     - protocol: TCP
       port: 8443
-  # Webhook da auditoria.
-  # O kube-apiserver roda em host network.
+  # Webhook da auditoria, só para o kube-apiserver, que roda em host network.
   - from:
     - namespaceSelector:
         matchLabels:

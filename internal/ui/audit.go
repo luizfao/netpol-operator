@@ -179,6 +179,12 @@ func (s *Server) exportAudit(w http.ResponseWriter, r *http.Request) {
 		err = s.requireAudit(r.Context(), u)
 		s.recordDenied(r, u, err)
 	}
+	if err == nil {
+		var release func()
+		if release, err = s.slots.acquire(r.Context(), u.Username); err == nil {
+			defer release()
+		}
+	}
 	var f audit.Filter
 	if err == nil {
 		f, err = auditFilter(r)
@@ -231,9 +237,14 @@ func (s *Server) exportCSV(w http.ResponseWriter, f audit.Filter) error {
 	return errors.Join(err, out.Error())
 }
 
-// safeCell impede que um texto escolhido por um usuário vire fórmula ao abrir na planilha.
+// cellBreaks troca o que algumas planilhas leem como separador: em português, o Excel separa por ";".
+var cellBreaks = strings.NewReplacer(";", ",", "\t", " ", "\r", " ", "\n", " ")
+
+// safeCell impede que um texto escolhido por um usuário vire fórmula ao abrir na planilha. O
+// conteúdo exato fica na exportação em JSON.
 func safeCell(v string) string {
-	if v != "" && strings.ContainsRune("=+-@\t\r", rune(v[0])) {
+	v = cellBreaks.Replace(v)
+	if v != "" && strings.ContainsRune("=+-@", rune(v[0])) {
 		return "'" + v
 	}
 	return v
