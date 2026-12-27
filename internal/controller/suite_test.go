@@ -120,7 +120,7 @@ var _ = BeforeSuite(func() {
 	Expect((&NetworkPolicyTestReconciler{
 		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(),
 		Planner:           nettest.Planner{Reader: mgr.GetAPIReader(), Resolver: net.DefaultResolver, Discover: discover},
-		OperatorNamespace: testOperatorNS, Image: "x",
+		OperatorNamespace: testOperatorNS, Image: "x", Monitoring: true, Audit: auditStore,
 	}).SetupWithManager(mgr)).To(Succeed())
 	cacheHasService = func(ns, name string) bool {
 		return mgr.GetClient().Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &corev1.Service{}) == nil
@@ -146,6 +146,9 @@ func installOperatorAccess() {
 	apply("rbac/role.yaml")
 	apply("tests/role.yaml")
 	apply("tests/pod_guard.yaml")
+	apply("tests/monitoring_guard.yaml")
+	apply("effectiveness/role.yaml")
+	apply("effectiveness/namespace_guard.yaml")
 	Expect(k8sClient.Create(ctx, &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "manager-role"},
 		RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: "manager-role"},
 		Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: "User", Name: operatorUser}}})).To(Succeed())

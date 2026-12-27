@@ -1,7 +1,7 @@
 // Testes de policies: pede um NetworkPolicyTest e acompanha o resultado.
 import {
   alert, api, button, card, check, datalist, details, dialog, emptyState, field, form, go, h, label, labels, link, menu, notice, onLeave,
-  page, resource, search, table, toolbar,
+  page, resource, search, switcher, table, toolbar,
 } from './ui.js';
 
 let tests = [];
@@ -9,7 +9,7 @@ let namespaces = [];
 export const load = async () => {
   const [list, cluster] = await Promise.all([api('GET', 'tests'), api('GET', 'cluster')]);
   tests = list;
-  namespaces = cluster.namespaces.map((n) => n.name);
+  namespaces = cluster.namespaces;
 };
 
 const RESULTS = { Pass: ['success', 'Conforme'], Fail: ['danger', 'Divergente'], Inconclusive: ['warning', 'Inconclusivo'] };
@@ -52,13 +52,28 @@ function create(from) {
   const ns = h('input', { required: true, list: 'test-namespaces', placeholder: 'loja-web', value: from?.metadata.namespace ?? '' });
   const dest = h('input', { placeholder: 'registry.redhat.io:443', value: (from?.spec?.destinations ?? []).map((d) => `${d.host}:${d.port}`).join(', ') });
   const sel = h('input', { placeholder: 'app=loja', value: Object.entries(from?.spec?.podLabels ?? {}).map(([k, v]) => `${k}=${v}`).join(', ') });
+  // Sem o painel de efetividade, os namespaces vêm sem logging e o seletor não aparece.
+  const found = () => namespaces.find((n) => n.name === ns.value.trim());
+  const canMonitor = namespaces.some((n) => n.logging);
+  let monitoring = from?.spec?.monitoring;
+  const monitor = switcher('Monitorar os bloqueios durante o teste', { onchange: (e) => { monitoring = e.target.checked; } });
+  const toggle = monitor.querySelector('input');
+  const now = h('div', { class: 'app-subtle' });
+  const sync = () => {
+    const on = found()?.logging?.enabled;
+    toggle.checked = monitoring ?? on ?? false;
+    now.textContent = `${on === undefined ? '' : `Agora o monitoramento deste namespace está ${on ? 'ativo' : 'inativo'}. `}Quando o teste termina, ele volta a como estava. Os bloqueios registrados aparecem em Efetividade.`;
+  };
+  ns.addEventListener('input', () => { monitoring = undefined; sync(); });
+  sync();
   dialog('Testar as policies de um namespace', [
     h('p', {}, 'O operador cria pods temporários no namespace, abre conexões de verdade e compara com o que as NetworkPolicies em vigor definem. Leva cerca de um minuto, e os pods são apagados no fim.'),
-    datalist('test-namespaces', namespaces),
+    datalist('test-namespaces', namespaces.map((n) => n.name)),
     form(field('Namespace', ns), field('Outros destinos', dest, 'Além de DNS, API, rotas, nós e outro namespace. Use host:porta, separados por vírgula.'),
-      field('Labels dos pods de teste', sel, 'Deixe em branco, a menos que as policies escolham pods por label. Os pods da aplicação são testados de qualquer forma. Os pods de teste não recebem tráfego da aplicação.')),
+      field('Labels dos pods de teste', sel, 'Deixe em branco, a menos que as policies escolham pods por label. Os pods da aplicação são testados de qualquer forma. Os pods de teste não recebem tráfego da aplicação.'),
+      canMonitor && h('div', { class: 'pf-v6-c-form__group' }, monitor, now)),
   ], 'Testar', async () => {
-    const spec = { destinations: parseDestinations(dest.value), podLabels: parseLabels(sel.value) };
+    const spec = { destinations: parseDestinations(dest.value), podLabels: parseLabels(sel.value), ...(canMonitor && { monitoring: toggle.checked }) };
     const t = await api('POST', `namespaces/${encodeURIComponent(ns.value.trim())}/tests`, spec);
     go('tests', t.metadata.namespace, t.metadata.name);
   });
@@ -124,7 +139,8 @@ function viewTest(ns, name) {
           : s.failed ? [alert('danger', 'O tráfego não seguiu as policies', s.message)]
             : [alert('success', 'O tráfego seguiu as policies', 'Confira também se o que elas liberam é o que você quer liberar.')]),
       card('Detalhes', {}, details([['Namespace', resource('NS', ns)], ['Pedido por', t.metadata.annotations?.[REQUESTED_BY] ?? '—'],
-        ['Início', when(s.startTime)], ['Fim', when(s.completionTime)], ['Resultado', summary(t)]])));
+        ['Início', when(s.startTime)], ['Fim', when(s.completionTime)], ['Resultado', summary(t)],
+        ...(t.spec?.monitoring === undefined ? [] : [['Monitoramento durante o teste', t.spec.monitoring ? ['Ativo. ', link('Ver os bloqueios', 'effectiveness', ns)] : 'Inativo']])])));
     for (const x of tables) x.draw();
   };
   draw();

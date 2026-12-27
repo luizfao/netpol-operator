@@ -1,5 +1,4 @@
-# config/openshift com um volume para guardar a auditoria. Instale com
-# make deploy-openshift OVERLAY=config/openshift-storage
+# config/openshift com um volume para guardar a auditoria. É o que make deploy-openshift instala.
 resources:
 - ../openshift
 components:

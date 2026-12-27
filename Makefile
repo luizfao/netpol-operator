@@ -3,7 +3,7 @@
 # To re-generate a bundle for another specific version without changing the standard setup, you can:
 # - use the VERSION as arg of the bundle target (e.g make bundle VERSION=0.0.2)
 # - use environment variables to overwrite this value (e.g export VERSION=0.0.2)
-VERSION ?= 0.3.2
+VERSION ?= 0.4.0
 
 # CHANNELS define the bundle channels used in the bundle.
 # Add a new line here if you would like to change its default config. (E.g CHANNELS = "candidate,fast,stable")
@@ -219,23 +219,40 @@ deploy: manifests kustomize ## Deploy controller to the K8s cluster specified in
 	cd config/manager && $(KUSTOMIZE) edit set image controller=${IMG}
 	$(KUSTOMIZE) build config/default | $(KUBECTL) apply -f -
 
-# OVERLAY=config/openshift-storage guarda a auditoria em um volume. Com deploy-openshift-discovery,
-# use OVERLAY=config/openshift-discovery-storage.
-OVERLAY ?= config/openshift
+# A auditoria, as coletas de tráfego e a primeira medição do painel ficam em um volume na
+# StorageClass padrão do cluster. STORAGE=false instala sem volume, com tudo em memória.
+STORAGE ?= true
+ifeq ($(filter $(STORAGE),true false),)
+$(error STORAGE deve ser true ou false, e não "$(STORAGE)")
+endif
+overlay_suffix = $(if $(filter true,$(STORAGE)),-storage)
+OVERLAY ?= config/openshift$(overlay_suffix)
 
 # Os alvos de instalação usam só o kustomize embutido no oc, para não exigir Go. Depois de mudar api/ ou
 # os marcadores +kubebuilder, rode antes "make manifests".
 .PHONY: deploy-openshift
-deploy-openshift: ## Install operator, web UI and NetworkPolicy guard on the current OpenShift context.
+deploy-openshift: check-storage ## Install operator, web UI and NetworkPolicy guard on the current OpenShift context.
 	$(KUBECTL) create namespace $(OPERATOR_NAMESPACE) --dry-run=client -o yaml | $(KUBECTL) apply -f -
 	@$(KUBECTL) -n $(OPERATOR_NAMESPACE) get secret netpol-operator-ui-cookie >/dev/null 2>&1 || \
 		openssl rand -hex 16 | tr -d '\n' | \
 		$(KUBECTL) -n $(OPERATOR_NAMESPACE) create secret generic netpol-operator-ui-cookie --from-file=cookie=/dev/stdin
 	$(KUBECTL) kustomize $(OVERLAY) | sed "s#image: controller:latest#image: $(IMG)#" | $(KUBECTL) apply -f -
 
+# Sem uma StorageClass, o volume nunca é criado e o operador não sobe. É melhor avisar antes de instalar.
+.PHONY: check-storage
+check-storage:
+	@case "$(OVERLAY)" in *-storage) ;; *) exit 0 ;; esac; \
+	grep -q '^ *storageClassName:' config/storage/pvc.yaml && exit 0; \
+	$(KUBECTL) -n $(OPERATOR_NAMESPACE) get pvc netpol-operator-data >/dev/null 2>&1 && exit 0; \
+	classes="$$($(KUBECTL) get storageclass -o jsonpath='{.items[*].metadata.annotations.storageclass\.kubernetes\.io/is-default-class}')" || exit 1; \
+	case " $$classes " in *" true "*) exit 0 ;; esac; \
+	echo "O cluster não tem uma StorageClass padrão, e o operador não subiria sem o volume." >&2; \
+	echo "Defina uma, escolha outra em config/storage/pvc.yaml ou instale sem volume, com STORAGE=false." >&2; \
+	exit 1
+
 .PHONY: deploy-openshift-discovery
-deploy-openshift-discovery: OVERLAY = config/openshift-discovery
-deploy-openshift-discovery: discovery-token deploy-openshift ## Same as deploy-openshift, plus traffic discovery (needs Network Observability).
+deploy-openshift-discovery: OVERLAY = config/openshift-discovery$(overlay_suffix)
+deploy-openshift-discovery: check-storage discovery-token deploy-openshift ## Same as deploy-openshift, plus traffic discovery (needs Network Observability).
 
 .PHONY: discovery-token
 discovery-token:

@@ -1,0 +1,36 @@
+# Um teste pode ligar ou desligar o monitoramento do namespace, e quem faz a troca é o operador.
+# Sem isto, quem só pode criar testes desligaria o registro de bloqueios de um namespace que não
+# gerencia. A interface confere o mesmo antes de criar o teste, com a conta do operador.
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicy
+metadata:
+  name: netpol-operator-test-monitoring
+spec:
+  failurePolicy: Fail
+  matchConstraints:
+    resourceRules:
+    - apiGroups: ["netpol.luizfao.github.io"]
+      apiVersions: ["*"]
+      operations: ["CREATE"]
+      resources: ["networkpolicytests"]
+  matchConditions:
+  - name: nao-e-a-conta-do-operador
+    expression: "request.userInfo.username != 'system:serviceaccount:netpol-operator-system:netpol-operator-controller-manager'"
+  - name: troca-o-monitoramento
+    expression: "has(object.spec) && has(object.spec.monitoring)"
+  validations:
+  - expression: >-
+      authorizer.group('netpol.luizfao.github.io').resource('networkpolicyprofiles').check('update').allowed() ||
+      authorizer.group('netpol.luizfao.github.io').resource('networkpolicies').namespace(request.namespace).check('manage').allowed()
+    reason: Forbidden
+    message: >-
+      Só quem pode alterar as NetworkPolicies deste namespace troca o monitoramento dele em um
+      teste. Retire spec.monitoring ou peça o acesso a um administrador.
+---
+apiVersion: admissionregistration.k8s.io/v1
+kind: ValidatingAdmissionPolicyBinding
+metadata:
+  name: netpol-operator-test-monitoring
+spec:
+  policyName: netpol-operator-test-monitoring
+  validationActions: ["Deny"]

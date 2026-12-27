@@ -202,16 +202,30 @@ function viewNamespaces() {
   for (const p of state.profiles) for (const n of p.status?.namespaces ?? []) (byNs[n.name] ??= []).push({ ...n, profile: p.metadata.name });
   let filter = '';
   const count = h('span', { class: 'app-subtle' });
-  const updateCount = () => { count.textContent = `${state.selected.size} selecionado(s)`; };
+  const monitoring = state.me.effectiveness;
+  // O botão liga o monitoramento e só passa a desligar quando todos os selecionados já o têm.
+  const chosen = () => state.cluster.namespaces.filter((n) => state.selected.has(n.name));
+  const allMonitored = () => chosen().length > 0 && chosen().every((n) => n.logging.enabled);
+  const monitor = button('Ativar monitoramento', { onclick: run(async () => {
+    if (!chosen().length) throw new Error('Selecione ao menos um namespace.');
+    const enabled = !allMonitored();
+    await effectiveness.monitorAll(chosen().filter((n) => n.logging.enabled !== enabled), enabled, () => { state.selected.clear(); updateCount(); list.draw(); });
+  }) });
+  const updateCount = () => {
+    count.textContent = `${state.selected.size} selecionado(s)`;
+    if (monitoring) monitor.querySelector('.pf-v6-c-button__text').textContent = allMonitored() ? 'Desativar monitoramento' : 'Ativar monitoramento';
+  };
   updateCount();
   const list = table({
     label: 'Namespaces',
-    columns: [{ title: '', hidden: 'Seleção', narrow: true }, { title: 'Nome', sort: (n) => n.name }, { title: 'Tipo', sort: (n) => (n.system ? 1 : 0) }, 'Perfis'],
+    columns: [{ title: '', hidden: 'Seleção', narrow: true }, { title: 'Nome', sort: (n) => n.name }, { title: 'Tipo', sort: (n) => (n.system ? 1 : 0) },
+      ...(monitoring ? [{ title: 'Monitoramento', sort: (n) => (n.logging.enabled ? 0 : 1) }] : []), 'Perfis'],
     items: () => state.cluster.namespaces.filter((n) => n.name.includes(filter)),
     row: (n) => [
       check('', { 'aria-label': `Selecionar ${n.name}`, checked: state.selected.has(n.name), onchange: (e) => { state.selected[e.target.checked ? 'add' : 'delete'](n.name); updateCount(); } }),
       resource('NS', n.name),
       n.system ? 'Sistema' : 'Aplicação',
+      ...(monitoring ? [n.logging.enabled ? label('success', 'Ativo') : none('Inativo')] : []),
       byNs[n.name]?.map((s) => h('div', { class: 'app-labels' }, link(s.profile, 'profiles', s.profile), stateLabel(s.state, STATES[s.state][1]), s.message && h('span', { class: 'app-subtle' }, s.message))) ?? none(),
     ],
   });
@@ -235,9 +249,9 @@ function viewNamespaces() {
       ], 'Aplicar', save, { danger: true });
     } else await save();
   };
-  return page({ title: 'Namespaces', description: 'Selecione namespaces para incluir na lista de um perfil ou retirar dela. Os namespaces não são alterados.' },
+  return page({ title: 'Namespaces', description: `Selecione namespaces para incluir na lista de um perfil ou retirar dela. Isso não altera os namespaces.${monitoring ? ' O monitoramento registra o que as policies bloqueiam e muda só uma anotação deles.' : ''}` },
     toolbar(search('Filtrar por nome', (v) => { filter = v; list.draw(); }), control(select),
-      button('Aplicar perfil', { variant: 'primary', onclick: run(assign(true)) }), button('Retirar perfil', { onclick: run(assign(false)) }), count),
+      button('Aplicar perfil', { variant: 'primary', onclick: run(assign(true)) }), button('Retirar perfil', { onclick: run(assign(false)) }), monitoring && monitor, count),
     list);
 }
 

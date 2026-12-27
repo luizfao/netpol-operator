@@ -2,3 +2,4 @@
 resources:
 - role.yaml
 - pod_guard.yaml
+- monitoring_guard.yaml

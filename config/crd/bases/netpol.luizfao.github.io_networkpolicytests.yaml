@@ -85,6 +85,11 @@ spec:
                 maxItems: 20
                 type: array
                 x-kubernetes-list-type: atomic
+              monitoring:
+                description: |-
+                  Liga (true) ou desliga (false) o monitoramento de bloqueios do namespace durante o teste.
+                  No fim, ele volta a como estava. Sem este campo, o teste não mexe no monitoramento.
+                type: boolean
               podLabels:
                 additionalProperties:
                   type: string
@@ -157,6 +162,23 @@ spec:
                 type: integer
               message:
                 type: string
+              monitoring:
+                description: TestMonitoring guarda o que é preciso para desfazer a
+                  troca, mesmo depois de um reinício do operador.
+                properties:
+                  applied:
+                    description: Valor durante o teste. Vazio quando o teste a retira.
+                    type: string
+                  previous:
+                    description: Valor da anotação do OVN antes do teste. Vazio quando
+                      ela não existia.
+                    type: string
+                  state:
+                    description: MonitoringState é a etapa da troca do monitoramento.
+                    type: string
+                required:
+                - state
+                type: object
               passed:
                 format: int32
                 type: integer

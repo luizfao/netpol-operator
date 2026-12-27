@@ -33,6 +33,34 @@ type NetworkPolicyTestSpec struct {
 	// +listType=atomic
 	// +optional
 	Destinations []TestDestination `json:"destinations,omitempty"`
+
+	// Liga (true) ou desliga (false) o monitoramento de bloqueios do namespace durante o teste.
+	// No fim, ele volta a como estava. Sem este campo, o teste não mexe no monitoramento.
+	// +optional
+	Monitoring *bool `json:"monitoring,omitempty"`
+}
+
+// MonitoringState é a etapa da troca do monitoramento.
+type MonitoringState string
+
+const (
+	// MonitoringPending indica que o valor anterior foi guardado e a troca ainda vai ocorrer.
+	MonitoringPending MonitoringState = "Pending"
+	// MonitoringActive indica que vale o que o teste pediu.
+	MonitoringActive MonitoringState = "Active"
+	// MonitoringRestored indica que o teste não controla mais o monitoramento.
+	MonitoringRestored MonitoringState = "Restored"
+)
+
+// TestMonitoring guarda o que é preciso para desfazer a troca, mesmo depois de um reinício do operador.
+type TestMonitoring struct {
+	State MonitoringState `json:"state"`
+	// Valor da anotação do OVN antes do teste. Vazio quando ela não existia.
+	// +optional
+	Previous string `json:"previous,omitempty"`
+	// Valor durante o teste. Vazio quando o teste a retira.
+	// +optional
+	Applied string `json:"applied,omitempty"`
 }
 
 // TestPhase é a etapa do teste.
@@ -112,6 +140,8 @@ type NetworkPolicyTestStatus struct {
 	Failed int32 `json:"failed,omitempty"`
 	// +optional
 	Inconclusive int32 `json:"inconclusive,omitempty"`
+	// +optional
+	Monitoring *TestMonitoring `json:"monitoring,omitempty"`
 	// +listType=atomic
 	// +optional
 	Checks []TestCheck `json:"checks,omitempty"`

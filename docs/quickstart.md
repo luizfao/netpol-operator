@@ -7,12 +7,13 @@ Ao final, um namespace de teste terá entrada e saída isoladas por um perfil.
 - OpenShift 4.17 ou mais novo, com OVN-Kubernetes. A trava de NetworkPolicies usa ValidatingAdmissionPolicy, disponível a partir dessa versão.
 - `oc` com um usuário `cluster-admin`.
 - `make` e `openssl`.
+- Uma StorageClass padrão no cluster, para o volume de 5 GiB da auditoria. Sem ela, [instale sem volume](configuracao.md#armazenamento).
 - Acesso do cluster a `ghcr.io`, de onde vem a imagem. Se ele não tiver, [gere a sua](#gerar-a-própria-imagem).
 
 ## 1. Instale
 
 ```sh
-export IMG=ghcr.io/luizfao/netpol-operator:v0.3.2
+export IMG=ghcr.io/luizfao/netpol-operator:v0.4.0
 make deploy-openshift IMG=$IMG KUBECTL=oc
 oc -n netpol-operator-system rollout status deployment/netpol-operator-controller-manager
 ```
@@ -20,12 +21,14 @@ oc -n netpol-operator-system rollout status deployment/netpol-operator-controlle
 > [!WARNING]
 > A instalação ativa uma trava no cluster inteiro: a partir daí, só administradores criam, alteram ou apagam NetworkPolicies. Se times ou pipelines gerenciam as próprias policies, leia [Instalar sem a trava](configuracao.md#instalar-sem-a-trava) antes.
 
+Se você está atualizando uma instalação sem volume, este passo cria um. Os registros que estavam em memória se perdem no reinício; exporte a auditoria antes. Para continuar sem volume, acrescente `STORAGE=false`.
+
 ### Gerar a própria imagem
 
 Só é necessário se o cluster não alcança o `ghcr.io` ou se você mudou o código. Precisa de Podman ou Docker e de um registry de onde o cluster possa baixar a imagem. O Go não é necessário: a compilação ocorre dentro do container.
 
 ```sh
-export IMG=quay.io/SEU_USUARIO/netpol-operator:v0.3.2
+export IMG=quay.io/SEU_USUARIO/netpol-operator:v0.4.0
 make docker-build docker-push IMG=$IMG CONTAINER_TOOL=podman
 make deploy-openshift IMG=$IMG KUBECTL=oc
 ```
