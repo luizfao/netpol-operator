@@ -66,6 +66,7 @@ Tirar o namespace da lista remove as policies que o perfil criou nele. Excluir u
 | Rotas `*.apps` do próprio cluster | `clusterEgress` do tipo `Routes` |
 | API do cluster | `clusterEgress` do tipo `APIServer` |
 | Um servidor específico fora do cluster | `ipBlock` com o IP e a porta |
+| A API de outro cluster | `ipBlock` com o IP dela e a porta 6443, que `ExternalNetworks` não libera |
 
 > [!IMPORTANT]
 > Não libere o ClusterIP de um Service. O OVN-Kubernetes avalia a policy depois de traduzir o ClusterIP para o pod de destino, e a regra não teria efeito. Pelo mesmo motivo, a porta é a do pod: o DNS do OpenShift é 5353, não 53.
@@ -162,7 +163,7 @@ oc get npp NOME -o jsonpath='{range .status.namespaces[*]}{.name}{"\t"}{.state}{
 
 **A Route responde 503.** A entrada precisa liberar o router. Se ele for publicado por `HostNetwork`, libere também o grupo `host-network`, como no exemplo.
 
-**A API pública continua acessível a partir dos pods.** O IP público da API não é visível de dentro do cluster. Informe-o em `additionalCIDRs` de `ExternalNetworks`.
+**A API pública continua acessível a partir dos pods.** `ExternalNetworks` fecha a porta dela em qualquer IP. Confira se outra regra ou policy não a libera. Se a API for publicada na porta 443, a tela **Endereços e Services** avisa: informe o IP público em `additionalCIDRs`.
 
 **`oc` recusa a alteração de uma NetworkPolicy.** É a trava. Veja [quem pode alterar](configuracao.md#permissões).
 

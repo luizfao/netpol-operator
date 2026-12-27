@@ -3,6 +3,7 @@
 package cluster
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -10,6 +11,7 @@ import (
 	"net/netip"
 	"net/url"
 	"slices"
+	"strconv"
 	"strings"
 
 	corev1 "k8s.io/api/core/v1"
@@ -56,6 +58,9 @@ type Facts struct {
 	IngressVIPs     []string `json:"ingressVIPs"`
 	APIEndpoints    []string `json:"apiEndpoints"`
 	APIPort         int32    `json:"apiPort"`
+	// Portas da API que ExternalNetworks nunca libera, em nenhum IP: o endereço público dela pode
+	// não ser visível de dentro do cluster.
+	APIBlockedPorts []int32 `json:"apiBlockedPorts"`
 	// IPs a que os nomes da API e das rotas resolvem no DNS do cluster.
 	APIResolved   []string `json:"apiResolved"`
 	AppsResolved  []string `json:"appsResolved"`
@@ -95,7 +100,7 @@ func (d Discoverer) Discover(ctx context.Context) (*Facts, error) {
 	f := &Facts{
 		PodNetworks: []string{}, ServiceNetworks: []string{}, MachineNetworks: []string{}, Nodes: []Node{},
 		APIVIPs: []string{}, IngressVIPs: []string{}, APIEndpoints: []string{}, APIResolved: []string{},
-		AppsResolved: []string{}, Warnings: []string{},
+		AppsResolved: []string{}, APIBlockedPorts: []int32{}, Warnings: []string{},
 	}
 	var nodes corev1.NodeList
 	if err := d.Reader.List(ctx, &nodes); err != nil {
@@ -128,6 +133,7 @@ func (d Discoverer) Discover(ctx context.Context) (*Facts, error) {
 	if err := d.apiEndpoints(ctx, f); err != nil {
 		return nil, err
 	}
+	f.blockAPIPort(f.APIPort)
 	for _, l := range []*[]string{&f.PodNetworks, &f.ServiceNetworks, &f.MachineNetworks, &f.APIVIPs, &f.IngressVIPs, &f.APIEndpoints} {
 		if *l == nil {
 			*l = []string{}
@@ -211,6 +217,11 @@ func (d Discoverer) infrastructure(ctx context.Context, f *Facts) error {
 	for _, field := range []string{"apiServerURL", "apiServerInternalURI"} {
 		raw, _, _ := unstructured.NestedString(infra, "status", field)
 		if u, err := url.Parse(raw); err == nil && u.Hostname() != "" {
+			port, err := strconv.ParseUint(cmp.Or(u.Port(), "443"), 10, 16)
+			if err != nil {
+				return fmt.Errorf("%s: %w", field, err)
+			}
+			f.blockAPIPort(int32(port))
 			if f.APIResolved, err = d.resolve(ctx, f, f.APIResolved, u.Hostname()); err != nil {
 				return err
 			}
@@ -282,6 +293,21 @@ func (d Discoverer) apiEndpoints(ctx context.Context, f *Facts) error {
 	return nil
 }
 
+// blockAPIPort inclui uma porta da API. A 443 fica de fora: bloqueá-la cortaria toda a internet.
+func (f *Facts) blockAPIPort(port int32) {
+	if port == 443 {
+		const warning = "a API usa a porta 443, que não pode ser bloqueada em todos os IPs: se ela tiver um IP público fora desta lista, informe-o em additionalCIDRs"
+		if !slices.Contains(f.Warnings, warning) {
+			f.Warnings = append(f.Warnings, warning)
+		}
+		return
+	}
+	if port > 0 && !slices.Contains(f.APIBlockedPorts, port) {
+		f.APIBlockedPorts = append(f.APIBlockedPorts, port)
+		slices.Sort(f.APIBlockedPorts)
+	}
+}
+
 func (d Discoverer) resolve(ctx context.Context, f *Facts, into []string, host string) ([]string, error) {
 	addrs, err := d.Resolver.LookupNetIP(ctx, "ip4", host)
 	if err != nil {
@@ -321,6 +347,7 @@ func (f *Facts) EgressRule(e v1alpha1.ClusterEgress) (networkingv1.NetworkPolicy
 			block.Except = append(block.Except, p.String())
 		}
 		rule.To = []networkingv1.NetworkPolicyPeer{{IPBlock: block}}
+		rule.Ports = allExcept(f.APIBlockedPorts)
 		return rule, nil
 
 	case v1alpha1.EgressRoutes:
@@ -427,6 +454,30 @@ func peers(ips []string, extra []netip.Prefix) []networkingv1.NetworkPolicyPeer 
 	var out []networkingv1.NetworkPolicyPeer
 	for _, p := range list {
 		out = append(out, networkingv1.NetworkPolicyPeer{IPBlock: &networkingv1.IPBlock{CIDR: p.String()}})
+	}
+	return out
+}
+
+// allExcept libera todas as portas menos as TCP informadas, que vêm em ordem. NetworkPolicy não
+// tem negação de porta, então o resultado são as faixas entre elas.
+func allExcept(blocked []int32) []networkingv1.NetworkPolicyPort {
+	if len(blocked) == 0 {
+		return nil
+	}
+	var out []networkingv1.NetworkPolicyPort
+	next := int32(1)
+	for _, b := range append(slices.Clone(blocked), 65536) {
+		if next < b {
+			r := tcp(next)[0]
+			if end := b - 1; end > next {
+				r.EndPort = &end
+			}
+			out = append(out, r)
+		}
+		next = b + 1
+	}
+	for _, proto := range []corev1.Protocol{corev1.ProtocolUDP, corev1.ProtocolSCTP} {
+		out = append(out, networkingv1.NetworkPolicyPort{Protocol: &proto})
 	}
 	return out
 }

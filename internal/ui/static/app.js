@@ -42,7 +42,7 @@ const EGRESS = {
   same: ['Pods do mesmo namespace', () => ({ to: [{ podSelector: {} }] })],
 };
 const CLUSTER_EGRESS = {
-  ExternalNetworks: ['Redes externas', 'Tudo fora do cluster. Bloqueia pods, Services, nós e API; o operador calcula os IPs.'],
+  ExternalNetworks: ['Redes externas', 'Tudo fora do cluster. Bloqueia pods, Services, nós e API; o operador calcula os IPs e fecha a porta da API em qualquer endereço.'],
   Routes: ['Rotas do cluster (80 e 443)', 'Acesso às rotas *.apps pelo router; o operador calcula os IPs.'],
   APIServer: ['API do cluster', 'Só para aplicações que falam com a API do Kubernetes; o operador calcula os IPs.'],
 };
@@ -412,7 +412,7 @@ function policyCard(pol, index, changed) {
     c.type === 'ExternalNetworks' && check('Bloquear só os IPs dos nós (há bancos ou serviços na mesma rede)', { checked: c.nodeMatch === 'Individual', onchange: (e) => { c.nodeMatch = e.target.checked ? 'Individual' : 'MachineNetwork'; changed(); } }),
     control(h('input', {
       'aria-label': 'IPs adicionais', value: (c.additionalCIDRs ?? []).join(', '),
-      placeholder: c.type === 'ExternalNetworks' ? 'IPs a bloquear também, como o IP público da API' : 'IPs a liberar também',
+      placeholder: c.type === 'ExternalNetworks' ? 'IPs a bloquear também' : 'IPs a liberar também',
       oninput: (e) => { const l = splitList(e.target.value); c.additionalCIDRs = l.length ? l : undefined; changed(); },
     })))));
   const missing = Object.keys(CLUSTER_EGRESS).filter((t) => !(pol.clusterEgress ?? []).some((c) => c.type === t));
