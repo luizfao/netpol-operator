@@ -45,7 +45,7 @@ O que ele faz além de copiar policies:
 
 ## Situação
 
-Versão 0.4.1, API `v1alpha1`: os campos ainda podem mudar. O que mudou em cada versão está em [Versões](CHANGELOG.md).
+Versão 0.4.2, API `v1alpha1`: os campos ainda podem mudar. O que mudou em cada versão está em [Versões](CHANGELOG.md).
 
 O operador foi testado em um cluster Kubernetes comum, com policies bloqueando tráfego de verdade, mas **ainda não em um cluster OpenShift**. Faltam validar lá o login na interface, a descoberta de IPs, o webhook da auditoria, a descoberta de tráfego e a leitura dos bloqueios no painel de efetividade. Comece com perfis em `DryRun`.
 

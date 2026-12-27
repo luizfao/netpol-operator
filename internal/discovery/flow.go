@@ -69,13 +69,17 @@ func (e *Endpoint) workload() Workload {
 	return w
 }
 
-// usableName diz se vale a pena resolver um nome consultado para achar IPs externos.
+// usableName diz se vale a pena guardar um nome consultado, para achar IPs externos.
+//
+// O agente do Network Observability guarda só os primeiros 31 bytes da pergunta e descarta o
+// último pedaço incompleto: cloudresourcemanager.googleapis.com chega como cloudresourcemanager.
+// Por isso um nome sem ponto é aceito: ele não resolve, mas aparece para quem revisa.
 func usableName(n string) (string, bool) {
 	n = strings.ToLower(strings.TrimSuffix(n, "."))
-	if len(n) > 253 || !strings.Contains(n, ".") {
+	if len(n) > 253 || n == "localhost" {
 		return "", false
 	}
-	for _, internal := range []string{".cluster.local", ".svc", ".in-addr.arpa", ".ip6.arpa"} {
+	for _, internal := range []string{".cluster.local", ".svc", ".svc.cluster", ".in-addr.arpa", ".ip6.arpa"} {
 		if strings.HasSuffix(n, internal) {
 			return "", false
 		}
@@ -87,6 +91,17 @@ func usableName(n string) (string, bool) {
 		}
 	}
 	return n, true
+}
+
+// cutFrom diz se o nome é de domain e perdeu o final, como loja.apps em apps.lab.example.
+func cutFrom(name, domain string) bool {
+	labels := strings.Split(domain, ".")
+	for i := 1; i < len(labels); i++ {
+		if strings.HasSuffix(name, "."+strings.Join(labels[:i], ".")) {
+			return true
+		}
+	}
+	return false
 }
 
 // addCapped inclui v em uma lista ordenada sem passar de limit itens.

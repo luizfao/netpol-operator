@@ -132,7 +132,7 @@ function viewCollection(openProfile, ns) {
       card('Coleta', {}, details([['Situação', status(current)], ['Início', when(current.startedAt)], [on ? 'Termina em' : 'Terminou em', when(current.stoppedAt ?? current.endsAt)], ['Iniciada por', current.startedBy]])),
     ].filter(Boolean));
     names.replaceChildren(...(current.unmatchedNames.length ? [card('Nomes consultados sem IP associado', {},
-      h('p', { class: 'app-subtle' }, 'O namespace consultou estes nomes, mas nenhuma conexão vista usa os IPs deles. Nomes com mais de 30 caracteres chegam cortados e também aparecem aqui.'),
+      h('p', { class: 'app-subtle' }, 'O namespace consultou estes nomes, mas nenhuma conexão vista usa os IPs deles. Nomes com mais de 30 caracteres chegam sem o final, como cloudresourcemanager no lugar de cloudresourcemanager.googleapis.com, e também aparecem aqui.'),
       h('p', {}, current.unmatchedNames.join(', ')))] : []));
     const focused = list.contains(document.activeElement) && document.activeElement.getAttribute('aria-label');
     list.draw();

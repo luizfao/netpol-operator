@@ -66,6 +66,7 @@ type Facts struct {
 	// IPs a que os nomes da API e das rotas resolvem no DNS do cluster.
 	APIResolved   []string `json:"apiResolved"`
 	AppsResolved  []string `json:"appsResolved"`
+	AppsDomain    string   `json:"appsDomain,omitempty"`
 	RouterPublish string   `json:"routerPublish,omitempty"`
 	Warnings      []string `json:"warnings"`
 }
@@ -238,6 +239,7 @@ func (d Discoverer) infrastructure(ctx context.Context, f *Facts) error {
 		return err
 	}
 	if domain, _, _ := unstructured.NestedString(ingress, "spec", "domain"); domain != "" {
+		f.AppsDomain = domain
 		// O domínio das rotas é um curinga: qualquer nome nele resolve para o router.
 		if f.AppsResolved, err = d.resolve(ctx, f, f.AppsResolved, "netpol-operator."+domain); err != nil {
 			return err
