@@ -207,7 +207,7 @@ func (r *NetworkPolicyTestReconciler) checkLabels(ctx context.Context, t *v1alph
 	}
 	for _, s := range svcs.Items {
 		if s.Spec.PublishNotReadyAddresses && len(s.Spec.Selector) > 0 && labels.SelectorFromSet(s.Spec.Selector).Matches(labels.Set(t.Spec.PodLabels)) {
-			return errTest{"o Service " + s.Name + " envia tráfego a pods que não estão prontos; use labels que ele não selecione"}
+			return errTest{"com estes labels, os pods de teste entrariam no Service " + s.Name + ", que inclui pods não prontos (publishNotReadyAddresses), e receberiam tráfego da aplicação; deixe os labels em branco ou use outros"}
 		}
 	}
 	return nil

@@ -163,7 +163,6 @@ func TestMonitor(t *testing.T) {
 		line(at.Add(1), at, "NP:loja:Ingress", "drop", "10.0.0.9", "10.0.0.2") + // outra réplica do mesmo Deployment
 		line(at.Add(2), at, "NP:loja:base.web:Ingress:0", "allow", "10.0.0.5", "10.0.0.1") +
 		line(at.Add(3), at, "NP:loja:Ingress", "drop", "203.0.113.7", "10.0.0.1") +
-		line(at.Add(3), at, "NP:loja:Ingress", "drop", "203.0.113.7", "10.0.0.1") + // repetida na retomada
 		line(at.Add(4), at.Add(-time.Hour), "NP:loja:Ingress", "drop", "10.0.0.9", "10.0.0.1") + // fim do log antigo
 		line(at.Add(5), at, "NP:sumiu:Ingress", "drop", "10.0.0.9", "10.0.0.1") +
 		line(at.Add(6), at, "NP:"+prefix, "drop", "10.0.0.9", "10.0.0.1") + // serve a dois namespaces
@@ -180,8 +179,8 @@ func TestMonitor(t *testing.T) {
 	if err != nil || !active || len(nodes) != 1 {
 		t.Fatalf("alvos: %v %v %v", nodes, active, err)
 	}
-	last, err := m.consume(strings.NewReader(log), now.Add(-Window))
-	if err != nil || !last.Equal(at.Add(7)) {
+	last, err := m.consume(strings.NewReader(log), position{at: now.Add(-Window)})
+	if err != nil || !last.at.Equal(at.Add(7)) {
 		t.Fatalf("parou em %v (%v)", last, err)
 	}
 	// Retomar do mesmo ponto não soma de novo.
@@ -279,5 +278,30 @@ func TestBaseline(t *testing.T) {
 	other := &Monitor{Dir: m.Dir}
 	if err := other.Load(ctx); err != nil || *other.Baseline() != *m.Baseline() {
 		t.Errorf("a primeira medição não voltou do volume: %+v %v", other.Baseline(), err)
+	}
+}
+
+// O CRI-O dá a mesma data às linhas que recebe juntas. Todas contam, e só uma vez, mesmo que a
+// leitura pare no meio delas.
+func TestConsumeSameTimestamp(t *testing.T) {
+	now := time.Now().UTC().Truncate(time.Second)
+	at := now.Add(-time.Minute)
+	var lines []string
+	for _, dst := range []string{"10.0.0.1", "10.0.0.2", "10.0.0.3", "10.0.0.4"} {
+		lines = append(lines, line(at, at, "NP:loja:Ingress", "drop", "10.0.0.9", dst))
+	}
+	lines = append(lines, line(at.Add(time.Second), at, "NP:loja:Ingress", "drop", "10.0.0.9", "10.0.0.1"))
+	for stop := range len(lines) + 1 {
+		m := &Monitor{now: func() time.Time { return now }, known: map[string]time.Time{"loja": {}}}
+		pos := position{at: now.Add(-Window)}
+		var err error
+		for _, log := range []string{strings.Join(lines[:stop], ""), strings.Join(lines, ""), strings.Join(lines, "")} {
+			if pos, err = m.consume(strings.NewReader(log), pos); err != nil {
+				t.Fatal(err)
+			}
+		}
+		if v := m.View("loja"); v.Blocked != 5 || len(v.Rows) != 4 {
+			t.Errorf("parada na linha %d: %d bloqueios em %d conexões, esperava 5 em 4", stop, v.Blocked, len(v.Rows))
+		}
 	}
 }

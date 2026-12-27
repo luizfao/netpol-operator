@@ -56,7 +56,7 @@ function create(from) {
     h('p', {}, 'O operador cria pods temporários no namespace, abre conexões de verdade e compara com o que as NetworkPolicies em vigor definem. Leva cerca de um minuto, e os pods são apagados no fim.'),
     datalist('test-namespaces', namespaces),
     form(field('Namespace', ns), field('Outros destinos', dest, 'Além de DNS, API, rotas, nós e outro namespace. Use host:porta, separados por vírgula.'),
-      field('Labels dos pods de teste', sel, 'Só se as policies escolherem pods por label. Os pods de teste não recebem tráfego da aplicação.')),
+      field('Labels dos pods de teste', sel, 'Deixe em branco, a menos que as policies escolham pods por label. Os pods da aplicação são testados de qualquer forma. Os pods de teste não recebem tráfego da aplicação.')),
   ], 'Testar', async () => {
     const spec = { destinations: parseDestinations(dest.value), podLabels: parseLabels(sel.value) };
     const t = await api('POST', `namespaces/${encodeURIComponent(ns.value.trim())}/tests`, spec);
