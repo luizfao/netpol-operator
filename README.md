@@ -41,7 +41,7 @@ O que ele faz além de copiar policies:
 | Ver o que as policies protegem e bloqueiam | [Efetividade](docs/efetividade.md) |
 | Ver quem alterou o quê e guardar os registros | [Auditoria](docs/auditoria.md) |
 | Entender por que o operador é assim | [Decisões](docs/decisoes/README.md) |
-| Proteger a instalação e conhecer os limites | [Segurança](docs/seguranca.md) |
+| Proteger a instalação | [Segurança](docs/seguranca.md) |
 | Alterar o código | [Desenvolvimento](docs/desenvolvimento.md) |
 
 ## Outros operadores
