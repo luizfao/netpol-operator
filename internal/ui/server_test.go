@@ -150,6 +150,7 @@ func TestPermissions(t *testing.T) {
 		for _, r := range [][3]string{
 			{"GET", "cluster", ""}, {"GET", "profiles", ""}, {"PUT", "profiles/base", profileJSON},
 			{"DELETE", "profiles/base", ""}, {"POST", "profiles/base/namespaces", `{"add":["loja"]}`}, {"POST", "preview", profileJSON},
+			{"POST", "yaml/render", profileJSON}, {"POST", "yaml/parse", `{"yaml":""}`},
 			{"GET", "tests", ""}, {"POST", "namespaces/loja/tests", `{}`}, {"DELETE", "namespaces/loja/tests/t", ""},
 		} {
 			if code, body := call(t, srv, "user-token", r[0], r[1], r[2]); code != 403 {
@@ -251,6 +252,20 @@ func TestPermissions(t *testing.T) {
 			Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Namespace: "loja", Name: "robo"}}}))
 		if err := as("system:serviceaccount:loja:robo").Create(ctx, np("robo")); !apierrors.IsForbidden(err) {
 			t.Errorf("ServiceAccount: %v", err)
+		}
+		// Das contas da plataforma, a de templates segue a regra de quem fez o pedido; as outras passam.
+		for sa, refused := range map[string]bool{"openshift-infra:template-instance-controller": true, "openshift-gitops:argocd": false} {
+			ns, name, _ := strings.Cut(sa, ":")
+			must(t, c.Create(ctx, &rbacv1.RoleBinding{ObjectMeta: metav1.ObjectMeta{Namespace: "loja", Name: name},
+				RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "Role", Name: "edita"},
+				Subjects: []rbacv1.Subject{{Kind: "ServiceAccount", Namespace: ns, Name: name}}}))
+			waitFor(t, func() bool { // o RBAC leva um instante; a mensagem da trava é outra
+				err = as("system:serviceaccount:"+sa).Create(ctx, np("plataforma-"+name), client.DryRunAll)
+				return err == nil || strings.Contains(err.Error(), "NetworkPolicyProfile")
+			})
+			if apierrors.IsForbidden(err) != refused {
+				t.Errorf("%s: %v", sa, err)
+			}
 		}
 		must(t, as("ana", "system:masters").Create(ctx, np("admin")))
 		testDelegation(t, c, as, np)

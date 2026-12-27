@@ -2,11 +2,13 @@
 package ui
 
 import (
+	"bytes"
 	"cmp"
 	"context"
 	"embed"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"io/fs"
 	"net"
@@ -58,6 +60,7 @@ type Server struct {
 	Audit *audit.Store
 
 	denied deniedLog
+	slots  userSlots
 	drifts driftCache
 }
 
@@ -70,7 +73,8 @@ func (s *Server) Start(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
-	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second}
+	srv := &http.Server{Handler: s.Handler(), ReadHeaderTimeout: 10 * time.Second,
+		ReadTimeout: 30 * time.Second, IdleTimeout: 2 * time.Minute}
 	go func() { //nolint:gosec // G118: ctx já terminou; o encerramento precisa de prazo próprio
 		<-ctx.Done()
 		stop, cancel := context.WithTimeout(context.Background(), 5*time.Second)
@@ -108,8 +112,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("POST /api/preview", s.api(s.preview))
 	mux.Handle("GET /api/audit", s.api(s.listAudit))
 	mux.HandleFunc("GET /api/audit/export", s.exportAudit)
-	mux.Handle("POST /api/yaml/render", s.api(renderYAML))
-	mux.Handle("POST /api/yaml/parse", s.api(parseYAML))
+	mux.Handle("POST /api/yaml/render", s.api(s.renderYAML))
+	mux.Handle("POST /api/yaml/parse", s.api(s.parseYAML))
 	if s.Traffic != nil {
 		s.trafficRoutes(mux)
 	}
@@ -133,8 +137,19 @@ func (s *Server) Handler() http.Handler {
 		if strings.HasPrefix(r.URL.Path, "/vendor/") { // a versão faz parte do endereço
 			h.Set("Cache-Control", "public, max-age=31536000, immutable")
 		}
+		if strings.HasPrefix(r.URL.Path, "/api/") && fromOtherSite(r) {
+			writeError(w, r, &httpError{http.StatusForbidden, "pedido iniciado por outro site"})
+			return
+		}
 		mux.ServeHTTP(w, r)
 	})
+}
+
+// fromOtherSite usa o cabeçalho que o navegador preenche e a página não altera. As rotas do mesmo
+// cluster contam como "same-site", então só a própria origem e o endereço digitado são aceitos.
+func fromOtherSite(r *http.Request) bool {
+	site := r.Header.Get("Sec-Fetch-Site")
+	return site != "" && site != "same-origin" && site != "none"
 }
 
 func (s *Server) api(fn apiFunc) http.Handler {
@@ -152,6 +167,11 @@ func (s *Server) api(fn apiFunc) http.Handler {
 			if u == nil {
 				return nil, &httpError{http.StatusUnauthorized, "sessão ausente ou expirada; entre novamente"}
 			}
+			release, err := s.slots.acquire(r.Context(), u.Username)
+			if err != nil {
+				return nil, err
+			}
+			defer release()
 			r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 			res, err := fn(r, u)
 			s.recordDenied(r, u, err)
@@ -313,8 +333,14 @@ func (s *Server) listProfiles(r *http.Request, u *authnv1.UserInfo) (any, error)
 // pela validação do kube-apiserver antes de gravar, para o erro aparecer na tela.
 func (s *Server) saveProfile(r *http.Request, u *authnv1.UserInfo) (any, error) {
 	ctx, name := r.Context(), r.PathValue("name")
-	var in v1alpha1.NetworkPolicyProfile
-	if err := decode(r.Body, &in); err != nil {
+	// Só o corpo diz se é para criar ou alterar, e ele só é lido de quem pode uma das duas coisas.
+	if err := s.require(ctx, u, "update", v1alpha1.GroupVersion.Group, profileResource, name); err != nil {
+		if s.require(ctx, u, "create", v1alpha1.GroupVersion.Group, profileResource, name) != nil {
+			return nil, err
+		}
+	}
+	in, err := decodeProfile(r.Body)
+	if err != nil {
 		return nil, err
 	}
 	if in.Name != name {
@@ -328,7 +354,7 @@ func (s *Server) saveProfile(r *http.Request, u *authnv1.UserInfo) (any, error) 
 	if err := s.require(ctx, u, verb, v1alpha1.GroupVersion.Group, profileResource, name); err != nil {
 		return nil, err
 	}
-	policies, err := s.render(ctx, &in)
+	policies, err := s.render(ctx, in)
 	if err != nil {
 		return nil, err
 	}
@@ -396,15 +422,18 @@ func (s *Server) render(ctx context.Context, p *v1alpha1.NetworkPolicyProfile) (
 
 // preview mostra as NetworkPolicies como ficariam neste cluster, com os IPs já calculados.
 func (s *Server) preview(r *http.Request, u *authnv1.UserInfo) (any, error) {
+	if err := s.requireEditor(r, u); err != nil {
+		return nil, err
+	}
 	// O resultado revela os IPs dos nós.
 	if err := s.require(r.Context(), u, "list", "", "nodes", ""); err != nil {
 		return nil, err
 	}
-	var p v1alpha1.NetworkPolicyProfile
-	if err := decode(r.Body, &p); err != nil {
+	p, err := decodeProfile(r.Body)
+	if err != nil {
 		return nil, err
 	}
-	list, err := s.render(r.Context(), &p)
+	list, err := s.render(r.Context(), p)
 	if err != nil {
 		return nil, err
 	}
@@ -489,9 +518,17 @@ func (s *Server) assign(r *http.Request, u *authnv1.UserInfo) (any, error) {
 	return map[string]bool{"ok": true}, err
 }
 
-func renderYAML(r *http.Request, _ *authnv1.UserInfo) (any, error) {
-	var p v1alpha1.NetworkPolicyProfile
-	if err := decode(r.Body, &p); err != nil {
+// requireEditor protege o que só o editor de perfis usa e custa memória a cada pedido.
+func (s *Server) requireEditor(r *http.Request, u *authnv1.UserInfo) error {
+	return s.require(r.Context(), u, "update", v1alpha1.GroupVersion.Group, profileResource, "")
+}
+
+func (s *Server) renderYAML(r *http.Request, u *authnv1.UserInfo) (any, error) {
+	if err := s.requireEditor(r, u); err != nil {
+		return nil, err
+	}
+	p, err := decodeProfile(r.Body)
+	if err != nil {
 		return nil, err
 	}
 	out, err := yaml.Marshal(map[string]any{
@@ -501,16 +538,23 @@ func renderYAML(r *http.Request, _ *authnv1.UserInfo) (any, error) {
 	return map[string]string{"yaml": string(out)}, err
 }
 
-func parseYAML(r *http.Request, _ *authnv1.UserInfo) (any, error) {
+func (s *Server) parseYAML(r *http.Request, u *authnv1.UserInfo) (any, error) {
+	if err := s.requireEditor(r, u); err != nil {
+		return nil, err
+	}
 	var in struct {
 		YAML string `json:"yaml"`
 	}
 	if err := decode(r.Body, &in); err != nil {
 		return nil, err
 	}
-	var p v1alpha1.NetworkPolicyProfile
-	if err := yaml.UnmarshalStrict([]byte(in.YAML), &p); err != nil {
+	raw, err := yaml.YAMLToJSONStrict([]byte(in.YAML))
+	if err != nil {
 		return nil, &httpError{http.StatusBadRequest, "YAML inválido: " + err.Error()}
+	}
+	p, err := decodeProfile(bytes.NewReader(raw))
+	if err != nil {
+		return nil, err
 	}
 	if p.Kind != "NetworkPolicyProfile" || p.APIVersion != v1alpha1.GroupVersion.String() {
 		return nil, &httpError{http.StatusBadRequest, "o YAML precisa ser um NetworkPolicyProfile de " + v1alpha1.GroupVersion.String()}
@@ -525,4 +569,47 @@ func decode(body io.Reader, into any) error {
 		return &httpError{http.StatusBadRequest, "requisição inválida: " + err.Error()}
 	}
 	return nil
+}
+
+// Os limites são os do CRD. Aqui eles valem antes de o perfil ser montado: cada item vazio ocupa
+// poucos bytes no pedido e muita memória depois de lido.
+const (
+	maxPolicies      = 100
+	maxClusterEgress = 3
+	maxCIDRs         = 100
+)
+
+func decodeProfile(body io.Reader) (*v1alpha1.NetworkPolicyProfile, error) {
+	raw, err := io.ReadAll(body)
+	if err != nil {
+		return nil, &httpError{http.StatusBadRequest, "requisição inválida: " + err.Error()}
+	}
+	var count struct {
+		Spec struct {
+			Policies []json.RawMessage `json:"policies"`
+		} `json:"spec"`
+	}
+	// Um erro aqui se repete na leitura completa, com a mensagem dela.
+	if json.Unmarshal(raw, &count) == nil && len(count.Spec.Policies) > maxPolicies {
+		return nil, tooMany("policies", maxPolicies)
+	}
+	p := &v1alpha1.NetworkPolicyProfile{}
+	if err := decode(bytes.NewReader(raw), p); err != nil {
+		return nil, err
+	}
+	for _, t := range p.Spec.Policies {
+		if len(t.ClusterEgress) > maxClusterEgress {
+			return nil, tooMany("itens em clusterEgress", maxClusterEgress)
+		}
+		for _, e := range t.ClusterEgress {
+			if len(e.AdditionalCIDRs) > maxCIDRs {
+				return nil, tooMany("redes em additionalCIDRs", maxCIDRs)
+			}
+		}
+	}
+	return p, nil
+}
+
+func tooMany(what string, limit int) error {
+	return &httpError{http.StatusUnprocessableEntity, fmt.Sprintf("o perfil aceita no máximo %d %s", limit, what)}
 }
