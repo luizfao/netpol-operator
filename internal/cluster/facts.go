@@ -41,9 +41,11 @@ const LabelIngressGroup = "policy-group.network.openshift.io/ingress"
 
 // Node é um nó e seus IPs internos.
 type Node struct {
-	Name  string   `json:"name"`
-	IPs   []string `json:"ips"`
-	Roles []string `json:"roles"`
+	Name string   `json:"name"`
+	IPs  []string `json:"ips"`
+	// ExternalIPs são os IPs públicos, comuns em nuvem. Só servem para bloquear a saída até o nó.
+	ExternalIPs []string `json:"externalIPs,omitempty"`
+	Roles       []string `json:"roles"`
 }
 
 // Facts são os valores descobertos. Só IPv4 entra nas regras calculadas.
@@ -109,8 +111,11 @@ func (d Discoverer) Discover(ctx context.Context) (*Facts, error) {
 	for _, n := range nodes.Items {
 		node := Node{Name: n.Name, IPs: []string{}, Roles: []string{}}
 		for _, a := range n.Status.Addresses {
-			if a.Type == corev1.NodeInternalIP {
+			switch a.Type {
+			case corev1.NodeInternalIP:
 				node.IPs = append(node.IPs, a.Address)
+			case corev1.NodeExternalIP:
+				node.ExternalIPs = append(node.ExternalIPs, a.Address)
 			}
 		}
 		for l := range n.Labels {
@@ -119,6 +124,7 @@ func (d Discoverer) Discover(ctx context.Context) (*Facts, error) {
 			}
 		}
 		slices.Sort(node.IPs)
+		slices.Sort(node.ExternalIPs)
 		slices.Sort(node.Roles)
 		f.Nodes = append(f.Nodes, node)
 	}
@@ -388,7 +394,7 @@ func (f *Facts) internal(match v1alpha1.NodeMatch) ([]netip.Prefix, error) {
 	}
 	// Os nós entram sempre: podem estar fora da machineNetwork.
 	for _, n := range f.Nodes {
-		lists = append(lists, n.IPs)
+		lists = append(lists, n.IPs, n.ExternalIPs)
 	}
 	lists = append(lists, f.APIVIPs, f.IngressVIPs, f.APIEndpoints, f.APIResolved, []string{linkLocal})
 	out := []netip.Prefix{}

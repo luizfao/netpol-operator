@@ -168,6 +168,21 @@ func TestExternalNetworksBlocksAPIPort(t *testing.T) {
 	}
 }
 
+// Pelo IP público de um nó, um pod isolado alcançaria o SSH e os NodePorts de outros namespaces.
+func TestNodePublicIPIsBlocked(t *testing.T) {
+	n := node("worker-nuvem", "10.10.10.40").(*corev1.Node)
+	n.Status.Addresses = append(n.Status.Addresses, corev1.NodeAddress{Type: corev1.NodeExternalIP, Address: "203.0.113.40"})
+	f, err := mno(labDNS, n).Discover(context.Background())
+	if err != nil {
+		t.Fatal(err)
+	}
+	for _, match := range []v1alpha1.NodeMatch{"MachineNetwork", v1alpha1.NodeMatchIndividual} {
+		if got := egress(t, f, v1alpha1.ClusterEgress{Type: v1alpha1.EgressExternalNetworks, NodeMatch: match}); !slices.Contains(got, "203.0.113.40/32") {
+			t.Errorf("%s: o IP público do nó ficou liberado: %v", match, got)
+		}
+	}
+}
+
 func TestNodeOutsideMachineNetworkIsBlocked(t *testing.T) {
 	f, err := mno(labDNS, node("worker-extra", "10.99.0.5")).Discover(context.Background())
 	if err != nil {

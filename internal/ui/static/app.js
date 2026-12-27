@@ -296,7 +296,7 @@ function viewCluster() {
       ['API: endpoints', show(f.apiEndpoints)], ['API: VIP', show(f.apiVIPs)], ['API: nome resolve para', show(f.apiResolved)],
       ['Rotas: VIP', show(f.ingressVIPs)], ['Rotas: nome resolve para', show(f.appsResolved)], ['Publicação do router', f.routerPublish || '—'],
     ])),
-    card('Nós', {}, table({ label: 'Nós', columns: [{ title: 'Nome', sort: (n) => n.name }, 'IPs', 'Papéis'], items: () => f.nodes, row: (n) => [resource('N', n.name), show(n.ips), show(n.roles)] })),
+    card('Nós', {}, table({ label: 'Nós', columns: [{ title: 'Nome', sort: (n) => n.name }, 'IPs', 'Papéis'], items: () => f.nodes, row: (n) => [resource('N', n.name), show([...n.ips, ...(n.externalIPs ?? [])]), show(n.roles)] })),
     card('Services', {}, toolbar(search('Filtrar por namespace ou nome', (v) => { filter = v; services.draw(); })), services));
 }
 
