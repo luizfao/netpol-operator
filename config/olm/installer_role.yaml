@@ -1,5 +1,6 @@
 # Permissões do instalador. create não aceita resourceNames; os outros verbos só alcançam os objetos
-# do operador. Os testes do instalador rodam com este arquivo. Motivos em docs/decisoes/0020.
+# do operador. O OpenShift só deixa definir o dono de um objeto que já existe a quem pode apagá-lo:
+# todo objeto que o instalador assume precisa de delete, menos o volume, que fica sem dono. Os testes do instalador rodam com este arquivo. Motivos em docs/decisoes/0020.
 apiVersion: rbac.authorization.k8s.io/v1
 kind: ClusterRole
 metadata:
@@ -95,7 +96,7 @@ rules:
 - apiGroups: [""]
   resources: ["serviceaccounts"]
   resourceNames: ["netpol-operator-controller-manager"]
-  verbs: ["patch"]
+  verbs: ["patch", "delete"]
 - apiGroups: [""]
   resources: ["services"]
   resourceNames:

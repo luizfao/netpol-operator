@@ -18,7 +18,10 @@ spec:
   - name: nao-e-a-conta-do-operador
     expression: "request.userInfo.username != 'system:serviceaccount:netpol-operator-system:netpol-operator-controller-manager'"
   validations:
-  - expression: "authorizer.group('netpol.luizfao.github.io').resource('networkpolicyprofiles').check('update').allowed()"
+  # O controlador de templates cria objetos a pedido de usuários: os papéis dele não contam.
+  - expression: >-
+      request.userInfo.username != 'system:serviceaccount:openshift-infra:template-instance-controller' &&
+      authorizer.group('netpol.luizfao.github.io').resource('networkpolicyprofiles').check('update').allowed()
     reason: Forbidden
     message: Só quem edita perfis (NetworkPolicyProfile) cria testes de policies. Peça a um administrador.
 ---

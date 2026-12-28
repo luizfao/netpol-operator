@@ -2,6 +2,11 @@
 
 O projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). Antes da 1.0, uma versão nova pode mudar campos do perfil; quando isso acontecer, estará descrito aqui.
 
+## 0.5.2
+
+- **Segurança: atualize se instalou pelo catálogo.** A trava de NetworkPolicies e a dos testes ficaram mais restritas nessa instalação. Não há nada a configurar.
+- **A instalação pelo catálogo parava em `InstallFailed` por cima de uma instalação feita pela linha de comando.** O instalador não conseguia assumir a conta de serviço do operador que já existia. Se a sua está parada, atualize para esta versão e ela continua sozinha.
+
 ## 0.5.1
 
 - **A instalação pelo catálogo não funcionava na 0.5.0.** Faltava na imagem do catálogo o programa que o OpenShift usa para saber se ela está pronta. Se você adicionou o catálogo da 0.5.0, apague o `CatalogSource` e [crie-o de novo](docs/catalogo.md#1-adicione-o-catálogo).
