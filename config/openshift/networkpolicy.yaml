@@ -1,19 +1,5 @@
 # As policies do namespace do operador. A do instalador fica em config/olm, porque vem no pacote.
 #
-# Todo pod daqui começa isolado, e as policies seguintes liberam o necessário. Os pods de teste ficam
-# de fora: são o controle do NetworkPolicyTest e precisam alcançar qualquer destino.
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
-  name: netpol-operator-default-deny
-  namespace: netpol-operator-system
-spec:
-  podSelector:
-    matchExpressions:
-    - key: netpol.luizfao.github.io/test
-      operator: DoesNotExist
-  policyTypes: [Ingress, Egress]
----
 # A saída do operador. As regras são por porta porque os IPs da API e do login mudam em cada cluster.
 # Se a API usa outra porta, some uma NetworkPolicy com ela (docs/configuracao.md).
 apiVersion: networking.k8s.io/v1
@@ -35,7 +21,7 @@ spec:
     ports:
     - {protocol: UDP, port: 5353}
     - {protocol: TCP, port: 5353}
-  # A API do cluster.
+  # A API do cluster. O instalador do catálogo tira desta regra e da próxima a rede dos pods.
   - ports:
     - {protocol: TCP, port: 6443}
   # O oauth-proxy troca o código do login pela rota do OpenShift. Sem a interface, sai.
@@ -85,3 +71,18 @@ spec:
     ports:
     - protocol: TCP
       port: 9443
+---
+# Todo pod daqui começa isolado, e as policies acima liberam o necessário. Os pods de teste ficam de
+# fora: são o controle do NetworkPolicyTest e precisam alcançar qualquer destino. O nome a deixa por
+# último, para que uma atualização não corte a conexão do operador antes de liberá-la.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-operator-isolation
+  namespace: netpol-operator-system
+spec:
+  podSelector:
+    matchExpressions:
+    - key: netpol.luizfao.github.io/test
+      operator: DoesNotExist
+  policyTypes: [Ingress, Egress]

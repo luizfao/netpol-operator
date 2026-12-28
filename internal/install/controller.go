@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net/netip"
 	"slices"
 	"time"
 
@@ -17,6 +18,7 @@ import (
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	discoveryclient "k8s.io/client-go/discovery"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
@@ -98,7 +100,11 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 
 // install cria e retira objetos. Devolve true enquanto espera sair um Deployment que não é dele.
 func (r *Reconciler) install(ctx context.Context, in *v1alpha1.NetPolOperator) (bool, error) {
-	plan, err := Render(&in.Spec, r.Namespace, r.Images)
+	networks, err := r.podNetworks(ctx)
+	if err != nil {
+		return false, err
+	}
+	plan, err := Render(&in.Spec, r.Namespace, r.Images, networks)
 	if err != nil {
 		return false, err
 	}
@@ -148,6 +154,33 @@ func (r *Reconciler) install(ctx context.Context, in *v1alpha1.NetPolOperator) (
 		}
 	}
 	return false, nil
+}
+
+// podNetworks lê do OpenShift as redes dos pods. Durante uma migração de rede, status e spec
+// diferem; valem as duas. Sem essa API, não há o que excluir.
+func (r *Reconciler) podNetworks(ctx context.Context) ([]netip.Prefix, error) {
+	u := &unstructured.Unstructured{}
+	u.SetGroupVersionKind(schema.GroupVersionKind{Group: "config.openshift.io", Version: "v1", Kind: "Network"})
+	if err := r.Live.Get(ctx, client.ObjectKey{Name: "cluster"}, u); err != nil {
+		if apierrors.IsNotFound(err) || meta.IsNoMatchError(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("ler a rede do cluster: %w", err)
+	}
+	var out []netip.Prefix
+	for _, part := range []string{"status", "spec"} {
+		l, _, _ := unstructured.NestedSlice(u.Object, part, "clusterNetwork")
+		for _, e := range l {
+			m, _ := e.(map[string]any)
+			cidr, _ := m["cidr"].(string)
+			n, err := netip.ParsePrefix(cidr)
+			if err != nil {
+				return nil, fmt.Errorf("rede dos pods %q: %w", cidr, err)
+			}
+			out = append(out, n)
+		}
+	}
+	return out, nil
 }
 
 func (r *Reconciler) apply(ctx context.Context, u *unstructured.Unstructured) error {

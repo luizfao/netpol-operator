@@ -1920,20 +1920,6 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
-  name: netpol-operator-default-deny
-  namespace: netpol-operator-system
-spec:
-  podSelector:
-    matchExpressions:
-    - key: netpol.luizfao.github.io/test
-      operator: DoesNotExist
-  policyTypes:
-  - Ingress
-  - Egress
----
-apiVersion: networking.k8s.io/v1
-kind: NetworkPolicy
-metadata:
   name: netpol-operator-egress
   namespace: netpol-operator-system
 spec:
@@ -2021,6 +2007,20 @@ spec:
       control-plane: controller-manager
   policyTypes:
   - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-operator-isolation
+  namespace: netpol-operator-system
+spec:
+  podSelector:
+    matchExpressions:
+    - key: netpol.luizfao.github.io/test
+      operator: DoesNotExist
+  policyTypes:
+  - Ingress
+  - Egress
 ---
 apiVersion: route.openshift.io/v1
 kind: Route

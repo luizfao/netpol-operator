@@ -8,12 +8,14 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net/netip"
 	"slices"
 	"strings"
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/yaml"
@@ -38,6 +40,7 @@ const (
 	cookieSecret      = "netpol-operator-ui-cookie"
 	tokenSecret       = "netpol-operator-flows-token"
 	loginPort         = 443
+	routerLabel       = "policy-group.network.openshift.io/ingress"
 	managerContainer  = "manager"
 	proxyContainer    = "oauth-proxy"
 	managedByLabel    = "app.kubernetes.io/managed-by"
@@ -75,7 +78,7 @@ var components = map[string]component{
 	"netpol-operator-manager-rolebinding":                core,
 	"netpol-operator-metrics-auth-rolebinding":           core,
 	"netpol-operator-ingress":                            core,
-	"netpol-operator-default-deny":                       core,
+	"netpol-operator-isolation":                          core,
 	egressName:                                           core,
 	"netpol-operator-networkpolicy-guard":                guard,
 	routeName:                                            webInterface,
@@ -107,8 +110,8 @@ type Plan struct {
 	Apply, Remove []*unstructured.Unstructured
 }
 
-// Render calcula o Plan de uma instalação.
-func Render(spec *v1alpha1.NetPolOperatorSpec, namespace string, images Images) (*Plan, error) {
+// Render calcula o Plan de uma instalação. podNetworks são as redes dos pods do cluster, se conhecidas.
+func Render(spec *v1alpha1.NetPolOperatorSpec, namespace string, images Images, podNetworks []netip.Prefix) (*Plan, error) {
 	enabled := map[component]bool{
 		core: true, guard: spec.NetworkPolicyGuard, webInterface: spec.WebInterface, storage: spec.Storage,
 		auditWebhook: spec.AuditWebhook, policyTests: spec.PolicyTests,
@@ -130,7 +133,7 @@ func Render(spec *v1alpha1.NetPolOperatorSpec, namespace string, images Images) 
 			}
 			continue
 		}
-		if err := customize(u, spec, enabled, images); err != nil {
+		if err := customize(u, spec, enabled, images, podNetworks); err != nil {
 			return nil, fmt.Errorf("%s %s: %w", u.GetKind(), u.GetName(), err)
 		}
 		labels := u.GetLabels()
@@ -168,7 +171,7 @@ func parse(raw string) ([]*unstructured.Unstructured, error) {
 	}
 }
 
-func customize(u *unstructured.Unstructured, spec *v1alpha1.NetPolOperatorSpec, enabled map[component]bool, images Images) error {
+func customize(u *unstructured.Unstructured, spec *v1alpha1.NetPolOperatorSpec, enabled map[component]bool, images Images, podNetworks []netip.Prefix) error {
 	switch u.GetKind() {
 	case kindRoleBinding:
 		// No pacote, as Roles são ClusterRoles (config/olm/roles).
@@ -189,7 +192,7 @@ func customize(u *unstructured.Unstructured, spec *v1alpha1.NetPolOperatorSpec, 
 		case flowsName:
 			return setFlowsSource(u, spec.FlowCollectorNamespace)
 		case egressName:
-			return setEgress(u, spec)
+			return setEgress(u, spec, podNetworks)
 		}
 	case kindDeployment:
 		return customizeDeployment(u, spec, enabled, images)
@@ -208,23 +211,34 @@ func setFlowsSource(u *unstructured.Unstructured, namespace string) error {
 	}}, "spec", "ingress")
 }
 
-// setEgress libera toda a saída do operador, quando o admin pede, ou só retira a do login, que não
-// serve sem a interface. A policy fica nos dois casos, porque a de bloqueio padrão vale para o pod.
-func setEgress(u *unstructured.Unstructured, spec *v1alpha1.NetPolOperatorSpec) error {
+// setEgress libera toda a saída do operador, quando o admin pede. Senão, retira das regras da API e do
+// login a rede dos pods, para que essas portas não alcancem outros namespaces, e retira a do login
+// sem a interface. A policy fica sempre, porque a de isolamento vale para o pod.
+func setEgress(u *unstructured.Unstructured, spec *v1alpha1.NetPolOperatorSpec, podNetworks []netip.Prefix) error {
 	if !spec.RestrictEgress {
 		return unstructured.SetNestedSlice(u.Object, []any{map[string]any{}}, "spec", "egress")
-	}
-	if spec.WebInterface {
-		return nil
 	}
 	var np networkingv1.NetworkPolicy
 	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &np); err != nil {
 		return err
 	}
-	rules := slices.DeleteFunc(np.Spec.Egress, func(r networkingv1.NetworkPolicyEgressRule) bool {
+	isLogin := func(r networkingv1.NetworkPolicyEgressRule) bool {
 		return slices.ContainsFunc(r.Ports, func(p networkingv1.NetworkPolicyPort) bool { return p.Port.IntValue() == loginPort })
-	})
-	np.Spec.Egress = rules
+	}
+	if !spec.WebInterface {
+		np.Spec.Egress = slices.DeleteFunc(np.Spec.Egress, isLogin)
+	}
+	for i := range np.Spec.Egress {
+		r := &np.Spec.Egress[i]
+		if len(r.To) > 0 || len(podNetworks) == 0 {
+			continue
+		}
+		r.To = outside(podNetworks)
+		if isLogin(*r) { // a rota do login passa pelo router, que pode rodar na rede dos pods
+			r.To = append(r.To, networkingv1.NetworkPolicyPeer{NamespaceSelector: &metav1.LabelSelector{
+				MatchLabels: map[string]string{routerLabel: ""}}})
+		}
+	}
 	obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&np)
 	if err != nil {
 		return err
@@ -232,6 +246,21 @@ func setEgress(u *unstructured.Unstructured, spec *v1alpha1.NetPolOperatorSpec) 
 	delete(obj, "status")
 	u.Object = obj
 	return nil
+}
+
+// outside é qualquer destino, menos as redes dadas.
+func outside(networks []netip.Prefix) []networkingv1.NetworkPolicyPeer {
+	v4, v6 := &networkingv1.IPBlock{CIDR: "0.0.0.0/0"}, &networkingv1.IPBlock{CIDR: "::/0"}
+	for _, n := range networks {
+		block := v4
+		if n.Addr().Is6() {
+			block = v6
+		}
+		if cidr := n.Masked().String(); !slices.Contains(block.Except, cidr) {
+			block.Except = append(block.Except, cidr)
+		}
+	}
+	return []networkingv1.NetworkPolicyPeer{{IPBlock: v4}, {IPBlock: v6}}
 }
 
 // optional liga os argumentos, volumes e portas do Deployment à opção de que dependem.

@@ -183,10 +183,12 @@ O namespace do operador já nasce com NetworkPolicies:
 
 | Pod | Recebe conexões de | Conecta-se a |
 |---|---|---|
-| Operador | Router, monitoramento, API do cluster e, com a descoberta, Network Observability | DNS, porta 6443 (API) e porta 443 (login) |
+| Operador | Router, monitoramento, API do cluster e, com a descoberta, Network Observability | DNS, porta 6443 (API) e porta 443 (login), fora da rede dos pods |
 | Instalador do catálogo | Ninguém | DNS e porta 6443 (API) |
 | Pods de teste | Todos | Todos: eles são a comparação do `NetworkPolicyTest` |
 | Qualquer outro | Ninguém | Ninguém |
+
+Na instalação pela linha de comando, a rede dos pods não é excluída sozinha. Para excluí-la, acrescente em `to`, nas regras das portas 6443 e 443 de `config/openshift/networkpolicy.yaml`, um `ipBlock` com `cidr: 0.0.0.0/0` e, em `except`, as redes de `oc get network cluster -o jsonpath='{.status.clusterNetwork[*].cidr}'`. Na 443, some um `namespaceSelector` com o label `policy-group.network.openshift.io/ingress: ""`, onde fica o router.
 
 Se a API ou o login do seu cluster usam outras portas, libere-as. Para ver a porta da API:
 
