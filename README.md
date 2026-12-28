@@ -50,7 +50,7 @@ Só a [descoberta de tráfego](docs/descoberta.md), que é opcional, precisa de 
 
 ## Situação
 
-Versão 0.5.0, API `v1alpha1`: os campos ainda podem mudar. O que mudou em cada versão está em [Versões](CHANGELOG.md).
+Versão 0.5.1, API `v1alpha1`: os campos ainda podem mudar. O que mudou em cada versão está em [Versões](CHANGELOG.md).
 
 O operador foi testado no OpenShift 4.20.49, com OVN-Kubernetes: isolamento, interface, auditoria, monitoramento dos bloqueios (versão 0.4.0) e [descoberta de tráfego](docs/descoberta.md). Ainda **não foi testado** aplicando policies em namespaces de sistema nem em outras versões do OpenShift. Comece com perfis em `DryRun`.
 

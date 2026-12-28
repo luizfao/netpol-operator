@@ -2,6 +2,13 @@
 
 O projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). Antes da 1.0, uma versão nova pode mudar campos do perfil; quando isso acontecer, estará descrito aqui.
 
+## 0.5.1
+
+- **A instalação pelo catálogo não funcionava na 0.5.0.** Faltava na imagem do catálogo o programa que o OpenShift usa para saber se ela está pronta. Se você adicionou o catálogo da 0.5.0, apague o `CatalogSource` e [crie-o de novo](docs/catalogo.md#1-adicione-o-catálogo).
+- A imagem do catálogo passa a ser testada antes de ser publicada.
+
+O operador não mudou.
+
 ## 0.5.0
 
 ### Novidades

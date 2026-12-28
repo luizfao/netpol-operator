@@ -3,7 +3,7 @@
 # To re-generate a bundle for another specific version without changing the standard setup, you can:
 # - use the VERSION as arg of the bundle target (e.g make bundle VERSION=0.0.2)
 # - use environment variables to overwrite this value (e.g export VERSION=0.0.2)
-VERSION ?= 0.5.0
+VERSION ?= 0.5.1
 
 # CHANNELS define the bundle channels used in the bundle.
 # Add a new line here if you would like to change its default config. (E.g CHANNELS = "candidate,fast,stable")
@@ -409,8 +409,10 @@ catalog: opm ## Render the file-based catalog from catalog/template.yaml.
 	$(OPM) validate catalog/configs
 
 .PHONY: catalog-build
-catalog-build: ## Build the catalog image from catalog/configs.
+catalog-build: ## Build the catalog image from catalog/configs and check that it starts.
+	hack/catalog-tools.sh
 	$(CONTAINER_TOOL) build -f catalog/Dockerfile -t $(CATALOG_IMG) catalog
+	CONTAINER_TOOL=$(CONTAINER_TOOL) hack/test-catalog.sh $(CATALOG_IMG)
 
 # Push the catalog image.
 .PHONY: catalog-push

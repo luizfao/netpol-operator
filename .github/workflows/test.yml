@@ -29,3 +29,15 @@ jobs:
           make test
           git diff --exit-code   # arquivos gerados fora de dia
           make bundle
+
+      # Catálogo só com o pacote desta mudança: confere a imagem, que só é publicada em uma tag.
+      - name: Test the catalog image
+        run: |
+          make opm
+          mkdir -p catalog/configs/netpol-operator
+          {
+            sed -n '/^- schema: olm.package/,/defaultChannel/s/^- \|^  //p' catalog/template.yaml
+            printf -- '---\nschema: olm.channel\npackage: netpol-operator\nname: alpha\nentries:\n- name: netpol-operator.v%s\n' "$(sed -n 's/^VERSION ?= //p' Makefile)"
+            bin/opm render bundle -o yaml
+          } > catalog/configs/netpol-operator/catalog.yaml
+          make catalog-build CATALOG_IMG=catalogo:teste
