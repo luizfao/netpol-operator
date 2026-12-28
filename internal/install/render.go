@@ -13,6 +13,7 @@ import (
 
 	appsv1 "k8s.io/api/apps/v1"
 	corev1 "k8s.io/api/core/v1"
+	networkingv1 "k8s.io/api/networking/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/runtime"
 	"k8s.io/apimachinery/pkg/util/yaml"
@@ -32,9 +33,11 @@ const (
 	pvcName           = "netpol-operator-data"
 	routeName         = "netpol-operator-ui"
 	flowsName         = "netpol-operator-flows"
+	egressName        = "netpol-operator-egress"
 	ovnBinding        = "netpol-operator-ovn-logs"
 	cookieSecret      = "netpol-operator-ui-cookie"
 	tokenSecret       = "netpol-operator-flows-token"
+	loginPort         = 443
 	managerContainer  = "manager"
 	proxyContainer    = "oauth-proxy"
 	managedByLabel    = "app.kubernetes.io/managed-by"
@@ -72,6 +75,8 @@ var components = map[string]component{
 	"netpol-operator-manager-rolebinding":                core,
 	"netpol-operator-metrics-auth-rolebinding":           core,
 	"netpol-operator-ingress":                            core,
+	"netpol-operator-default-deny":                       core,
+	egressName:                                           core,
 	"netpol-operator-networkpolicy-guard":                guard,
 	routeName:                                            webInterface,
 	pvcName:                                              storage,
@@ -180,8 +185,11 @@ func customize(u *unstructured.Unstructured, spec *v1alpha1.NetPolOperatorSpec, 
 			return unstructured.SetNestedField(u.Object, spec.StorageClassName, "spec", "storageClassName")
 		}
 	case kindPolicy:
-		if u.GetName() == flowsName {
+		switch u.GetName() {
+		case flowsName:
 			return setFlowsSource(u, spec.FlowCollectorNamespace)
+		case egressName:
+			return setEgress(u, spec)
 		}
 	case kindDeployment:
 		return customizeDeployment(u, spec, enabled, images)
@@ -198,6 +206,32 @@ func setFlowsSource(u *unstructured.Unstructured, namespace string) error {
 			"matchLabels": map[string]any{corev1.LabelMetadataName: namespace}}}},
 		"ports": []any{map[string]any{"protocol": "TCP", "port": int64(4318)}},
 	}}, "spec", "ingress")
+}
+
+// setEgress libera toda a saída do operador, quando o admin pede, ou só retira a do login, que não
+// serve sem a interface. A policy fica nos dois casos, porque a de bloqueio padrão vale para o pod.
+func setEgress(u *unstructured.Unstructured, spec *v1alpha1.NetPolOperatorSpec) error {
+	if !spec.RestrictEgress {
+		return unstructured.SetNestedSlice(u.Object, []any{map[string]any{}}, "spec", "egress")
+	}
+	if spec.WebInterface {
+		return nil
+	}
+	var np networkingv1.NetworkPolicy
+	if err := runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, &np); err != nil {
+		return err
+	}
+	rules := slices.DeleteFunc(np.Spec.Egress, func(r networkingv1.NetworkPolicyEgressRule) bool {
+		return slices.ContainsFunc(r.Ports, func(p networkingv1.NetworkPolicyPort) bool { return p.Port.IntValue() == loginPort })
+	})
+	np.Spec.Egress = rules
+	obj, err := runtime.DefaultUnstructuredConverter.ToUnstructured(&np)
+	if err != nil {
+		return err
+	}
+	delete(obj, "status")
+	u.Object = obj
+	return nil
 }
 
 // optional liga os argumentos, volumes e portas do Deployment à opção de que dependem.

@@ -121,7 +121,7 @@ rules:
   verbs: ["create"]
 - apiGroups: ["networking.k8s.io"]
   resources: ["networkpolicies"]
-  resourceNames: ["netpol-operator-ingress", "netpol-operator-flows"]
+  resourceNames: ["netpol-operator-default-deny", "netpol-operator-egress", "netpol-operator-ingress", "netpol-operator-flows"]
   verbs: ["patch", "delete"]
 # Passar pela trava de NetworkPolicies neste namespace.
 - apiGroups: ["netpol.luizfao.github.io"]

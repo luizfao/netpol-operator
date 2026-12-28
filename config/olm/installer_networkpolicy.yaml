@@ -1,0 +1,21 @@
+# Vem no pacote para que o instalador já nasça isolado: ele não recebe conexões e só fala com a API.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-operator-installer
+  namespace: netpol-operator-system
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: netpol-operator-installer
+  policyTypes: [Ingress, Egress]
+  egress:
+  - to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: openshift-dns
+    ports:
+    - {protocol: UDP, port: 5353}
+    - {protocol: TCP, port: 5353}
+  - ports:
+    - {protocol: TCP, port: 6443}

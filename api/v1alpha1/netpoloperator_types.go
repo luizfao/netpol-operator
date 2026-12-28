@@ -18,6 +18,11 @@ type NetPolOperatorSpec struct {
 	// +optional
 	NetworkPolicyGuard bool `json:"networkPolicyGuard"`
 
+	// O operador só se conecta ao DNS, à API do cluster e ao login do OpenShift, pelas portas padrão.
+	// +kubebuilder:default=true
+	// +optional
+	RestrictEgress bool `json:"restrictEgress"`
+
 	// Interface web, com o login do OpenShift.
 	// +kubebuilder:default=true
 	// +optional

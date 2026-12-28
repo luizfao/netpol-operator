@@ -19,6 +19,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	discoveryclient "k8s.io/client-go/discovery"
 	"k8s.io/client-go/rest"
@@ -29,6 +30,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/luizfao/netpol-operator/api/v1alpha1"
+	"github.com/luizfao/netpol-operator/internal/nettest"
 )
 
 const ovnNamespace = "openshift-ovn-kubernetes"
@@ -43,7 +45,7 @@ func must(t *testing.T, err error) {
 }
 
 func options(all bool) *v1alpha1.NetPolOperatorSpec {
-	return &v1alpha1.NetPolOperatorSpec{NetworkPolicyGuard: all, WebInterface: all, Storage: all, AuditWebhook: all,
+	return &v1alpha1.NetPolOperatorSpec{NetworkPolicyGuard: all, WebInterface: all, Storage: all, AuditWebhook: all, RestrictEgress: all,
 		PolicyTests: all, EffectivenessPanel: all, TrafficDiscovery: all,
 		StorageSize: "5Gi", AuditRetentionDays: 365, FlowCollectorNamespace: "netobserv"}
 }
@@ -109,6 +111,53 @@ func TestRenderOptions(t *testing.T) {
 				}
 			}
 		})
+	}
+}
+
+func TestRenderNetwork(t *testing.T) {
+	policy := func(p *Plan, name string) *networkingv1.NetworkPolicy {
+		t.Helper()
+		u := find(p.Apply, kindPolicy, name)
+		if u == nil {
+			t.Fatalf("%s não seria criada", name)
+		}
+		np := &networkingv1.NetworkPolicy{}
+		must(t, runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, np))
+		return np
+	}
+	for _, tc := range []struct {
+		restrict, ui bool
+		ports        []int
+	}{{true, true, []int{5353, 5353, 6443, 443}}, {true, false, []int{5353, 5353, 6443}}, {false, true, nil}, {false, false, nil}} {
+		spec := options(true)
+		spec.RestrictEgress, spec.WebInterface = tc.restrict, tc.ui
+		p, err := Render(spec, "redes", testImages)
+		must(t, err)
+
+		// Todo pod do namespace fica isolado, menos os de teste, qualquer que seja a opção.
+		deny := policy(p, "netpol-operator-default-deny")
+		isolated, err := metav1.LabelSelectorAsSelector(&deny.Spec.PodSelector)
+		must(t, err)
+		if len(deny.Spec.Ingress)+len(deny.Spec.Egress) != 0 || len(deny.Spec.PolicyTypes) != 2 ||
+			!isolated.Matches(labels.Set{"app": "outro"}) || isolated.Matches(labels.Set{nettest.LabelTest: "x"}) {
+			t.Errorf("bloqueio padrão: %+v", deny.Spec)
+		}
+
+		egress := policy(p, egressName)
+		pods, err := metav1.LabelSelectorAsSelector(&egress.Spec.PodSelector)
+		must(t, err)
+		if !pods.Matches(labels.Set(deployment(t, p).Spec.Template.Labels)) || pods.Matches(labels.Set{"app": "outro"}) {
+			t.Errorf("a saída não é só a do operador: %+v", egress.Spec.PodSelector)
+		}
+		var ports []int
+		for _, r := range egress.Spec.Egress {
+			for _, port := range r.Ports {
+				ports = append(ports, port.Port.IntValue())
+			}
+		}
+		if open := len(egress.Spec.Egress) == 1 && len(egress.Spec.Egress[0].Ports)+len(egress.Spec.Egress[0].To) == 0; open == tc.restrict || !slices.Equal(ports, tc.ports) {
+			t.Errorf("restrita=%v interface=%v: %+v", tc.restrict, tc.ui, egress.Spec.Egress)
+		}
 	}
 }
 

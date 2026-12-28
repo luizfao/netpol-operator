@@ -59,6 +59,7 @@ Acompanhe em **Situação**. Quando `Available` for `True`, o endereço da inter
 | No formulário | Campo | Padrão |
 |---|---|---|
 | Trava de NetworkPolicies | `networkPolicyGuard` | ligada |
+| Restringir a saída do operador | `restrictEgress` | ligada; veja [Rede do operador](configuracao.md#rede-do-operador) |
 | Interface web | `webInterface` | ligada |
 | Guardar os dados em um volume | `storage` | ligado |
 | Tamanho do volume | `storageSize` | `5Gi`; só aumenta |
@@ -115,4 +116,5 @@ Se for instalar de novo, considere que:
 | `OVNKubernetesMissing` | O cluster não usa OVN-Kubernetes. Desligue o painel de efetividade. |
 | `TrafficSource` em `False` | Falta instalar o [Network Observability](https://docs.redhat.com/pt-br/documentation/openshift_container_platform/4.22/html/network_observability/installing-network-observability-operators) |
 | A descoberta não mostra dados, ou mostra menos do que deveria | Os [passos do `FlowCollector`](descoberta.md#instalar): envio, `additionalNamespaces` e filtro |
+| O instalador reinicia sem parar, com `i/o timeout` no log | A API do cluster não usa a porta 6443. [Libere a porta](configuracao.md#rede-do-operador). |
 | `Starting` por muito tempo | `oc -n netpol-operator-system get pods` e os eventos do pod |

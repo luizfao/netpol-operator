@@ -7,3 +7,4 @@ resources:
 - roles
 - installer.yaml
 - installer_role.yaml
+- installer_networkpolicy.yaml

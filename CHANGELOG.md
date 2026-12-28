@@ -2,6 +2,13 @@
 
 O projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). Antes da 1.0, uma versão nova pode mudar campos do perfil; quando isso acontecer, estará descrito aqui.
 
+## 0.6.0
+
+### Segurança
+
+- **O namespace do operador começa isolado.** O operador só se conecta ao DNS, à API do cluster e ao login do OpenShift; o instalador, só ao DNS e à API; e qualquer outro pod fica sem rede. Antes de atualizar, [confira as portas da API e do login](docs/configuracao.md#rede-do-operador): se não forem a 6443 e a 443, libere-as.
+- A opção **Restringir a saída do operador** libera a saída dele, para clusters com outra rede.
+
 ## 0.5.2
 
 - **Segurança: atualize se instalou pelo catálogo.** A trava de NetworkPolicies e a dos testes ficaram mais restritas nessa instalação. Não há nada a configurar.

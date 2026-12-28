@@ -4,6 +4,7 @@ metadata:
   name: cluster
 spec:
   networkPolicyGuard: true
+  restrictEgress: true
   webInterface: true
   storage: true
   storageSize: "5Gi"

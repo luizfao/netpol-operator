@@ -177,6 +177,43 @@ Em uma instalação que já tinha volume, `STORAGE=false` só deixa de usá-lo. 
 
 A imagem do oauth-proxy vem de `registry.redhat.io`. Em clusters desconectados, troque-a pelo seu mirror em [deployment_patch.yaml](../config/openshift/deployment_patch.yaml).
 
+### Rede do operador
+
+O namespace do operador já nasce com NetworkPolicies:
+
+| Pod | Recebe conexões de | Conecta-se a |
+|---|---|---|
+| Operador | Router, monitoramento, API do cluster e, com a descoberta, Network Observability | DNS, porta 6443 (API) e porta 443 (login) |
+| Instalador do catálogo | Ninguém | DNS e porta 6443 (API) |
+| Pods de teste | Todos | Todos: eles são a comparação do `NetworkPolicyTest` |
+| Qualquer outro | Ninguém | Ninguém |
+
+Se a API ou o login do seu cluster usam outras portas, libere-as. Para ver a porta da API:
+
+```sh
+oc -n default get endpointslices kubernetes -o jsonpath='{.ports[*].port}{"\n"}'
+```
+
+NetworkPolicies se somam, então basta criar outra. Este exemplo libera a porta 7443 para o operador e o instalador:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: api-do-cluster
+  namespace: netpol-operator-system
+spec:
+  podSelector:
+    matchExpressions:
+    - {key: app.kubernetes.io/name, operator: In, values: [netpol-operator, netpol-operator-installer]}
+  policyTypes: [Egress]
+  egress:
+  - ports:
+    - {protocol: TCP, port: 7443}
+```
+
+Na instalação pelo catálogo, também dá para liberar toda a saída do operador, sem mudar o resto: desligue **Restringir a saída do operador**.
+
 ### Desinstalar
 
 Para uma instalação pelo catálogo, siga [Remover](catalogo.md#remover).
