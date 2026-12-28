@@ -1,0 +1,238 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1000 692" role="img" aria-labelledby="np-title np-desc">
+  <title id="np-title">netpol-operator: do perfil às NetworkPolicies em vigor</title>
+  <desc id="np-desc">O administrador escreve um perfil, ou parte do que a descoberta de tráfego sugeriu. O operador descobre os IPs do cluster e cria as NetworkPolicies nos namespaces do perfil, aqui loja-web e financeiro-api. O namespace testes, fora do perfil, não muda, e os de sistema só recebem policies se liberados pelo nome. O operador desfaz alterações feitas por fora. Testes, efetividade e auditoria mostram o resultado.</desc>
+
+  <!--
+    Um ciclo de 34 segundos; cada keyTime é uma fração dele.
+    O desenho é completo sem a animação: pontos, halos e legendas (.anim) começam
+    invisíveis. O que muda de estado (.live) tem como valor base o estado final, e
+    dá lugar a .still quando a pessoa pede menos movimento.
+    Os nomes de namespaces são fictícios.
+  -->
+  <style>
+    text { font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", "Noto Sans", Helvetica, Arial, sans-serif; }
+    .mono { font-family: ui-monospace, SFMono-Regular, "SF Mono", Menlo, Consolas, monospace; }
+    .bg { fill: #ffffff; stroke: #d1d9e0; }
+    .t { fill: #1f2328; } .m { fill: #59636e; }
+    .name { font-size: 17px; font-weight: 700; }
+    .nsname { font-size: 14px; font-weight: 700; }
+    .role { font-size: 12.5px; }
+    .yaml { font-size: 12px; }
+    .card { fill: #ffffff; stroke-width: 2; }
+    .tile { fill: #f6f8fa; }
+    .tag { fill: none; stroke: #afb8c1; }
+    .tagtext { fill: #59636e; font-size: 10.5px; font-weight: 700; letter-spacing: 0.8px; }
+    .wire { fill: none; stroke: #8c959f; stroke-width: 1.6; stroke-dasharray: 3 5; }
+    .head { fill: #8c959f; }
+    .bus { fill: #eaf3ff; stroke: #0066cc; stroke-width: 2; }
+    .buslabel { fill: #004d99; font-size: 18px; font-weight: 800; }
+    .chip { fill: #ffffff; stroke: #92c5f9; }
+    .chiptext { fill: #004d99; font-size: 12px; }
+    .lane { stroke: #92c5f9; stroke-width: 1.5; stroke-dasharray: 2 6; }
+    .group { fill: #f6f8fa; stroke: #afb8c1; stroke-width: 1.5; stroke-dasharray: 6 5; }
+    .grouplabel { font-size: 13px; font-weight: 800; letter-spacing: 1.5px; }
+    .glyph { fill: none; stroke-width: 2.4; stroke-linecap: round; stroke-linejoin: round; }
+    .halo { fill: none; stroke-width: 9; }
+    .admin { stroke: #7c3aed; } .op { stroke: #0066cc; } .disc { stroke: #0d9488; }
+    .bad { stroke: #cf222e; } .audit { stroke: #57606a; } .test { stroke: #1a7f37; } .eff { stroke: #b45309; }
+    .ns { stroke: #57606a; stroke-width: 1.5; }
+    .out { stroke: #8c959f; stroke-width: 1.5; stroke-dasharray: 6 5; }
+    .pod { fill: #dbe9f9; stroke: #57606a; stroke-width: 1.5; }
+    .podlink { stroke: #8c959f; stroke-width: 1.5; stroke-dasharray: 2 4; }
+    .on { fill: #dafbe1; stroke: #1a7f37; } .on-t { fill: #116329; font-size: 12px; font-weight: 700; } .on-i { fill: #1a7f37; }
+    .off { fill: #f6f8fa; stroke: #d1d9e0; } .off-t { fill: #59636e; font-size: 12px; }
+    .ko { fill: #ffebe9; stroke: #cf222e; } .ko-t { fill: #a40e26; font-size: 12px; font-weight: 700; }
+    .tick { fill: none; stroke: #ffffff; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+    .badtext { fill: #a40e26; font-size: 12.5px; font-weight: 700; }
+    .caption { fill: #1f2328; font-size: 15px; }
+    .d-admin { fill: #7c3aed; } .d-op { fill: #0066cc; } .d-disc { fill: #0d9488; }
+    .d-ok { fill: #1a7f37; } .d-bad { fill: #cf222e; } .d-eff { fill: #b45309; } .d-audit { fill: #57606a; }
+    .still { display: none; }
+
+    @media (prefers-color-scheme: dark) {
+      .bg { fill: #0d1117; stroke: #3d444d; }
+      .t { fill: #f0f6fc; } .m { fill: #9198a1; }
+      .card { fill: #151b23; } .tile { fill: #212830; }
+      .tag { stroke: #656c76; } .tagtext { fill: #9198a1; }
+      .wire { stroke: #656c76; } .head { fill: #656c76; }
+      .bus { fill: #0c1d33; stroke: #4394e5; }
+      .buslabel { fill: #92c5f9; }
+      .chip { fill: #0d1117; stroke: #1f4a7a; } .chiptext { fill: #b9dafc; } .lane { stroke: #1f4a7a; }
+      .group { fill: #10151c; stroke: #3d444d; }
+      .admin { stroke: #a78bfa; } .op { stroke: #4394e5; } .disc { stroke: #2dd4bf; }
+      .bad { stroke: #f85149; } .audit { stroke: #9198a1; } .test { stroke: #3fb950; } .eff { stroke: #f59e0b; }
+      .ns { stroke: #9198a1; } .out { stroke: #656c76; }
+      .pod { fill: #1b2f47; stroke: #9198a1; } .podlink { stroke: #656c76; }
+      .on { fill: #12261e; stroke: #3fb950; } .on-t { fill: #7ee787; } .on-i { fill: #238636; }
+      .off { fill: #212830; stroke: #3d444d; } .off-t { fill: #9198a1; }
+      .ko { fill: #2d1417; stroke: #f85149; } .ko-t, .badtext { fill: #ff9492; }
+      .caption { fill: #f0f6fc; }
+      .d-admin { fill: #a78bfa; } .d-op { fill: #4394e5; } .d-disc { fill: #2dd4bf; }
+      .d-ok { fill: #3fb950; } .d-bad { fill: #f85149; } .d-eff { fill: #f59e0b; } .d-audit { fill: #9198a1; }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .anim, .live { display: none; }
+      .still { display: inline; }
+    }
+  </style>
+  <defs>
+    <marker id="np-arrow" viewBox="0 0 10 10" refX="8.5" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path class="head" d="M0 0 L10 5 L0 10 z"/></marker>
+  </defs>
+  <rect class="bg" x="0.5" y="0.5" width="999" height="691" rx="14"/>
+
+  <!-- ligações -->
+  <path class="wire" d="M310 75 H378" marker-end="url(#np-arrow)"/>
+  <path class="wire" d="M690 75 H622" marker-end="url(#np-arrow)"/>
+  <path class="wire" d="M500 126 V178" marker-end="url(#np-arrow)"/>
+  <path class="wire" d="M825 178 V116" marker-end="url(#np-arrow)"/>
+  <text class="role m" x="512" y="156">o que aplicar e onde</text>
+  <text class="role m" x="837" y="151">tráfego observado</text>
+
+  <!-- namespaces -->
+  <rect class="group" x="36" y="290" width="928" height="172" rx="14"/>
+  <text class="grouplabel t" x="196" y="314">NAMESPACES</text>
+  <path class="wire" d="M155 246 V324" marker-start="url(#np-arrow)" marker-end="url(#np-arrow)"/>
+  <path class="wire" d="M385 246 V324" marker-end="url(#np-arrow)"/>
+  <path class="wire" d="M190 520 V450" marker-end="url(#np-arrow)"/>
+  <path class="wire" d="M500 462 V518" marker-end="url(#np-arrow)"/>
+  <path class="wire" d="M810 462 V518" marker-end="url(#np-arrow)"/>
+  <text class="role m" x="202" y="495">conexões reais</text>
+  <text class="role m" x="512" y="495">cobertura e bloqueios</text>
+  <text class="role m" x="822" y="495">alterações</text>
+
+  <!-- halos -->
+  <g class="anim">
+    <rect class="halo disc" x="690" y="36" width="270" height="78" rx="12" opacity="0"><animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.0765;0.0824;0.1294;0.1353;1" values="0;0;0.3;0.3;0;0"/></rect>
+    <rect class="halo admin" x="40" y="36" width="270" height="78" rx="12" opacity="0"><animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.1529;0.1588;0.2059;0.2118;1" values="0;0;0.3;0.3;0;0"/></rect>
+    <rect class="halo op" x="226" y="190" width="150" height="24" rx="12" opacity="0"><animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.2941;0.3;0.3412;0.3471;1" values="0;0;0.3;0.3;0;0"/></rect>
+    <rect class="halo op" x="512" y="190" width="206" height="24" rx="12" opacity="0"><animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.6588;0.6647;0.7176;0.7235;1" values="0;0;0.3;0.3;0;0"/></rect>
+    <rect class="halo test" x="50" y="520" width="280" height="78" rx="12" opacity="0"><animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.7529;0.7588;0.8412;0.8471;1" values="0;0;0.3;0.3;0;0"/></rect>
+    <rect class="halo eff" x="360" y="520" width="280" height="78" rx="12" opacity="0"><animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.8941;0.9;0.9647;0.9706;1" values="0;0;0.3;0.3;0;0"/></rect>
+    <rect class="halo audit" x="670" y="520" width="280" height="78" rx="12" opacity="0"><animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.8941;0.9;0.9647;0.9706;1" values="0;0;0.3;0.3;0;0"/></rect>
+  </g>
+
+  <rect class="card admin" x="40" y="36" width="270" height="78" rx="12"/><rect class="tile" x="54" y="55" width="40" height="40" rx="10"/><g class="glyph admin" transform="translate(74 75)"><circle cx="0" cy="-6" r="5.5"/><path d="M-11 13 a11 10 0 0 1 22 0"/></g><text class="name t" x="106" y="67">Administrador</text><text class="role m" x="106" y="85">interface web ou YAML</text><text class="role m" x="106" y="101">confere antes de aplicar</text>
+
+  <!-- perfil -->
+  <rect class="card op" x="380" y="24" width="240" height="100" rx="12"/>
+  <text class="name t" x="396" y="51">Perfil</text>
+  <text class="mono yaml m" x="396" y="74">namespaces:</text>
+  <text class="mono yaml t" x="396" y="92">- loja-web</text>
+  <text class="mono yaml t" x="396" y="110">- financeiro-*</text>
+  <g class="live"><g opacity="0"><animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.2412;0.25;0.9824;0.9912;1" values="1;1;0;0;1;1"/><rect class="off" x="528" y="34" width="82" height="22" rx="11"/><text class="off-t" x="569" y="49" text-anchor="middle">simulação</text></g><g opacity="1"><animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.2412;0.25;0.9824;0.9912;1" values="0;0;1;1;0;0"/><rect class="on" x="528" y="34" width="82" height="22" rx="11"/><text class="on-t" x="569" y="49" text-anchor="middle">aplicar</text></g></g>
+  <g class="still"><rect class="on" x="528" y="34" width="82" height="22" rx="11"/><text class="on-t" x="569" y="49" text-anchor="middle">aplicar</text></g>
+
+  <rect class="card disc" x="690" y="36" width="270" height="78" rx="12"/><rect class="tile" x="704" y="55" width="40" height="40" rx="10"/><g class="glyph disc" transform="translate(724 75)"><circle cx="-2" cy="-2" r="9"/><path d="M5 5 L12 12"/></g><text class="name t" x="756" y="67">Descoberta</text><text class="role m" x="756" y="85">só observa o tráfego</text><text class="role m" x="756" y="101">e sugere um perfil</text>
+  <rect class="tag" x="866" y="52" width="80" height="19" rx="9.5"/>
+  <text class="tagtext" x="906" y="65.5" text-anchor="middle">OPCIONAL</text>
+
+  <!-- operador -->
+  <rect class="bus" x="36" y="180" width="928" height="64" rx="12"/>
+  <text class="buslabel" x="56" y="208">netpol-operator</text>
+  <rect class="chip" x="226" y="190" width="150" height="24" rx="12"/><text class="chiptext" x="301.0" y="206" text-anchor="middle">descobre os IPs</text><rect class="chip" x="392" y="190" width="104" height="24" rx="12"/><text class="chiptext" x="444.0" y="206" text-anchor="middle">aplica</text><rect class="chip" x="512" y="190" width="206" height="24" rx="12"/><text class="chiptext" x="615.0" y="206" text-anchor="middle">desfaz alterações manuais</text><rect class="chip" x="734" y="190" width="214" height="24" rx="12"/><text class="chiptext" x="841.0" y="206" text-anchor="middle">protege namespaces de sistema</text>
+  <path class="lane" d="M155 230 H825"/>
+
+  <rect class="card ns" x="50" y="326" width="210" height="122" rx="12"/><text class="mono nsname t" x="66" y="350">loja-web</text><text class="role m" x="66" y="368">está no perfil</text><path class="podlink" d="M110 392 H200"/><circle class="pod" cx="110" cy="392" r="11"/><circle class="pod" cx="200" cy="392" r="11"/>
+  <rect class="card ns" x="280" y="326" width="210" height="122" rx="12"/><text class="mono nsname t" x="296" y="350">financeiro-api</text><text class="role m" x="296" y="368">casa com financeiro-*</text><path class="podlink" d="M340 392 H430"/><circle class="pod" cx="340" cy="392" r="11"/><circle class="pod" cx="430" cy="392" r="11"/>
+  <rect class="card out" x="510" y="326" width="210" height="122" rx="12"/><text class="mono nsname t" x="526" y="350">testes</text><text class="role m" x="526" y="368">fora do perfil</text><path class="podlink" d="M570 392 H660"/><circle class="pod" cx="570" cy="392" r="11"/><circle class="pod" cx="660" cy="392" r="11"/><rect class="off" x="520" y="414" width="190" height="24" rx="12"/><text class="off-t" x="615" y="430.5" text-anchor="middle">sem policies</text>
+  <rect class="card out" x="740" y="326" width="210" height="122" rx="12"/><text class="mono nsname t" x="756" y="350">openshift-*</text><text class="role m" x="756" y="368">namespaces de sistema</text><rect class="off" x="750" y="414" width="190" height="24" rx="12"/><text class="off-t" x="845" y="430.5" text-anchor="middle">só se liberado pelo nome</text>
+  <g class="glyph audit" transform="translate(845 392)"><rect x="-8" y="-2" width="16" height="12" rx="2.5"/><path d="M-5 -2 V-6 a5 5 0 0 1 10 0 V-2"/></g>
+  <g class="live">
+    <g opacity="0"><animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.3706;0.3794;0.9824;0.9912;1" values="1;1;0;0;1;1"/><rect class="off" x="60" y="414" width="190" height="24" rx="12"/><text class="off-t" x="155" y="430.5" text-anchor="middle">sem policies</text></g><g opacity="0"><animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.3882;0.3971;0.9824;0.9912;1" values="1;1;0;0;1;1"/><rect class="off" x="290" y="414" width="190" height="24" rx="12"/><text class="off-t" x="385" y="430.5" text-anchor="middle">sem policies</text></g>
+    <g opacity="1"><animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.3706;0.3794;0.6235;0.6294;0.7176;0.7265;0.9824;0.9912;1" values="0;0;1;1;0;0;1;1;0;0"/><rect class="on" x="60" y="414" width="190" height="24" rx="12"/><text class="on-t" x="164" y="430.5" text-anchor="middle">policies do perfil</text><g transform="translate(92 426)"><path class="on-i" d="M0 -8 L7 -5 V0 C7 4.5 4 7 0 8.5 C-4 7 -7 4.5 -7 0 V-5 Z"/><path class="tick" d="M-3 0 L-0.8 2.4 L3.4 -2.4"/></g></g>
+    <g opacity="1"><animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.3882;0.3971;0.9824;0.9912;1" values="0;0;1;1;0;0"/><rect class="on" x="290" y="414" width="190" height="24" rx="12"/><text class="on-t" x="394" y="430.5" text-anchor="middle">policies do perfil</text><g transform="translate(322 426)"><path class="on-i" d="M0 -8 L7 -5 V0 C7 4.5 4 7 0 8.5 C-4 7 -7 4.5 -7 0 V-5 Z"/><path class="tick" d="M-3 0 L-0.8 2.4 L3.4 -2.4"/></g></g>
+    <g opacity="0"><animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.6235;0.6294;0.7176;0.7265;1" values="0;0;1;1;0;0"/><rect class="ko" x="60" y="414" width="190" height="24" rx="12"/><text class="ko-t" x="155" y="430.5" text-anchor="middle">alterada por fora</text></g>
+  </g>
+  <g class="still"><rect class="on" x="60" y="414" width="190" height="24" rx="12"/><text class="on-t" x="164" y="430.5" text-anchor="middle">policies do perfil</text><g transform="translate(92 426)"><path class="on-i" d="M0 -8 L7 -5 V0 C7 4.5 4 7 0 8.5 C-4 7 -7 4.5 -7 0 V-5 Z"/><path class="tick" d="M-3 0 L-0.8 2.4 L3.4 -2.4"/></g><rect class="on" x="290" y="414" width="190" height="24" rx="12"/><text class="on-t" x="394" y="430.5" text-anchor="middle">policies do perfil</text><g transform="translate(322 426)"><path class="on-i" d="M0 -8 L7 -5 V0 C7 4.5 4 7 0 8.5 C-4 7 -7 4.5 -7 0 V-5 Z"/><path class="tick" d="M-3 0 L-0.8 2.4 L3.4 -2.4"/></g></g>
+
+  <rect class="card test" x="50" y="520" width="280" height="78" rx="12"/><rect class="tile" x="64" y="539" width="40" height="40" rx="10"/><g class="glyph test" transform="translate(84 559)"><path d="M-11 1 L-3.5 8.5 L11 -8"/></g><text class="name t" x="116" y="551">Testes</text><text class="role m" x="116" y="569">o tráfego segue as policies?</text><text class="role m" x="116" y="585">conexões de pods temporários</text>
+  <rect class="card eff" x="360" y="520" width="280" height="78" rx="12"/><rect class="tile" x="374" y="539" width="40" height="40" rx="10"/><g class="glyph eff" transform="translate(394 559)"><path d="M-11 11 H11 M-7 6 V0 M0 6 V-6 M7 6 V-11"/></g><text class="name t" x="426" y="551">Efetividade</text><text class="role m" x="426" y="569">quanto está protegido</text><text class="role m" x="426" y="585">e o que foi bloqueado</text>
+  <rect class="card audit" x="670" y="520" width="280" height="78" rx="12"/><rect class="tile" x="684" y="539" width="40" height="40" rx="10"/><g class="glyph audit" transform="translate(704 559)"><path d="M-9 -9 H9 M-9 -1 H9 M-9 7 H2"/></g><text class="name t" x="736" y="551">Auditoria</text><text class="role m" x="736" y="569">quem alterou o quê, e quando</text><text class="role m" x="736" y="585">exporta para investigação</text>
+
+  <!-- a história, contada pelos pontos -->
+  <g class="anim">
+    <!-- 1. a descoberta observa e sugere -->
+    <circle class="d-disc" r="7" opacity="0">
+      <animateMotion dur="34s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.0147;0.0794;1" keyPoints="0;0;1;1" path="M155 326 V230 H825 V114"/>
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.0132;0.0147;0.0809;0.0824;1" values="0;0;1;1;0;0"/>
+    </circle>
+    <circle class="d-disc" r="7" opacity="0">
+      <animateMotion dur="34s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.1059;0.1353;1" keyPoints="0;0;1;1" path="M690 75 H620"/>
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.1044;0.1059;0.1368;0.1382;1" values="0;0;1;1;0;0"/>
+    </circle>
+    <!-- 2. o administrador confere e aplica -->
+    <circle class="d-admin" r="7" opacity="0">
+      <animateMotion dur="34s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.2088;0.2382;1" keyPoints="0;0;1;1" path="M310 75 H380"/>
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.2074;0.2088;0.2397;0.2412;1" values="0;0;1;1;0;0"/>
+    </circle>
+    <!-- 3. o operador aplica nos namespaces do perfil -->
+    <circle class="d-op" r="7" opacity="0">
+      <animateMotion dur="34s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.2676;0.2941;1" keyPoints="0;0;1;1" path="M500 124 V230"/>
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.2662;0.2676;0.2956;0.2971;1" values="0;0;1;1;0;0"/>
+    </circle>
+    <circle class="d-op" r="7" opacity="0">
+      <animateMotion dur="34s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.3441;0.3853;1" keyPoints="0;0;1;1" path="M500 230 H385 V326"/>
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.3426;0.3441;0.3868;0.3882;1" values="0;0;1;1;0;0"/>
+    </circle>
+    <circle class="d-op" r="7" opacity="0">
+      <animateMotion dur="34s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.3206;0.3676;1" keyPoints="0;0;1;1" path="M500 230 H155 V326"/>
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.3191;0.3206;0.3691;0.3706;1" values="0;0;1;1;0;0"/>
+    </circle>
+    <!-- 4. o liberado passa, o resto para -->
+    <circle class="d-ok" r="7" opacity="0">
+      <animateMotion dur="34s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.4412;0.4824;1" keyPoints="0;0;1;1" path="M110 392 H200"/>
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.4397;0.4412;0.4838;0.4853;1" values="0;0;1;1;0;0"/>
+    </circle>
+    <circle class="d-ok" r="7" opacity="0">
+      <animateMotion dur="34s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.5;0.5412;1" keyPoints="0;0;1;1" path="M110 392 H200"/>
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.4985;0.5;0.5426;0.5441;1" values="0;0;1;1;0;0"/>
+    </circle>
+    <circle class="d-bad" r="7" opacity="0">
+      <animateMotion dur="34s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.4412;0.4706;1" keyPoints="0;0;1;1" path="M570 392 H504"/>
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.4397;0.4412;0.5603;0.5618;1" values="0;0;1;1;0;0"/>
+    </circle>
+    <g opacity="0"><animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.4706;0.4765;0.5588;0.5647;1" values="0;0;1;1;0;0"/><circle class="ko" cx="500" cy="392" r="13" stroke-width="2"/><path class="glyph bad" d="M-6 -6 L6 6 M6 -6 L-6 6" transform="translate(500 392)"/><text class="badtext" x="500" y="314" text-anchor="middle">bloqueado</text></g>
+    <!-- 5. alteração por fora, desfeita -->
+    <circle class="d-bad" r="7" opacity="0">
+      <animateMotion dur="34s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.5941;0.6235;1" keyPoints="0;0;1;1" path="M14 426 H60"/>
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.5926;0.5941;0.625;0.6265;1" values="0;0;1;1;0;0"/>
+    </circle>
+    <circle class="d-op" r="7" opacity="0">
+      <animateMotion dur="34s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.6676;0.7147;1" keyPoints="0;0;1;1" path="M615 214 V230 H155 V326"/>
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.6662;0.6676;0.7162;0.7176;1" values="0;0;1;1;0;0"/>
+    </circle>
+    <!-- 6. teste -->
+    <circle class="d-ok" r="7" opacity="0">
+      <animateMotion dur="34s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.7647;0.7912;1" keyPoints="0;0;1;1" path="M190 520 V448"/>
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.7632;0.7647;0.7926;0.7941;1" values="0;0;1;1;0;0"/>
+    </circle>
+    <circle class="d-ok" r="7" opacity="0">
+      <animateMotion dur="34s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.8088;0.8353;1" keyPoints="0;0;1;1" path="M190 448 V520"/>
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.8074;0.8088;0.8368;0.8382;1" values="0;0;1;1;0;0"/>
+    </circle>
+    <!-- 7. efetividade e auditoria -->
+    <circle class="d-eff" r="7" opacity="0">
+      <animateMotion dur="34s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.8765;0.9;1" keyPoints="0;0;1;1" path="M500 462 V520"/>
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.875;0.8765;0.9015;0.9029;1" values="0;0;1;1;0;0"/>
+    </circle>
+    <circle class="d-audit" r="7" opacity="0">
+      <animateMotion dur="34s" repeatCount="indefinite" calcMode="linear" keyTimes="0;0.8765;0.9;1" keyPoints="0;0;1;1" path="M810 462 V520"/>
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.875;0.8765;0.9015;0.9029;1" values="0;0;1;1;0;0"/>
+    </circle>
+
+    <text class="caption" x="500" y="666" text-anchor="middle" opacity="0">1 · A descoberta observa o tráfego e sugere um perfil. Nada muda no namespace.
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.0088;0.0176;0.1353;0.1441;1" values="0;0;1;1;0;0"/></text>
+    <text class="caption" x="500" y="666" text-anchor="middle" opacity="0">2 · O administrador confere o que vai mudar e só então aplica o perfil.
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.15;0.1588;0.2471;0.2559;1" values="0;0;1;1;0;0"/></text>
+    <text class="caption" x="500" y="666" text-anchor="middle" opacity="0">3 · O operador descobre os IPs do cluster e cria as policies nos namespaces do perfil.
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.2618;0.2706;0.4176;0.4265;1" values="0;0;1;1;0;0"/></text>
+    <text class="caption" x="500" y="666" text-anchor="middle" opacity="0">4 · O que o perfil libera continua passando. O resto é bloqueado.
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.4324;0.4412;0.5676;0.5765;1" values="0;0;1;1;0;0"/></text>
+    <text class="caption" x="500" y="666" text-anchor="middle" opacity="0">5 · Alguém altera uma policy por fora do perfil, e o operador desfaz a alteração.
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.5824;0.5912;0.7353;0.7441;1" values="0;0;1;1;0;0"/></text>
+    <text class="caption" x="500" y="666" text-anchor="middle" opacity="0">6 · Um teste com conexões reais confere se o tráfego segue as policies.
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.75;0.7588;0.8529;0.8618;1" values="0;0;1;1;0;0"/></text>
+    <text class="caption" x="500" y="666" text-anchor="middle" opacity="0">7 · O painel mostra o que está protegido, e a auditoria, quem alterou o quê.
+      <animate attributeName="opacity" dur="34s" repeatCount="indefinite" keyTimes="0;0.8676;0.8765;0.9794;0.9882;1" values="0;0;1;1;0;0"/></text>
+  </g>
+</svg>
