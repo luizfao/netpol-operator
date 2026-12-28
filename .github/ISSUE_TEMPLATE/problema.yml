@@ -1,0 +1,30 @@
+name: Problema
+description: Algo não funciona como a documentação diz
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Não inclua tokens, nomes de clientes nem IPs públicos do seu cluster. Para falhas de segurança, use o [relato privado](https://github.com/luizfao/netpol-operator/security/advisories/new).
+  - type: input
+    id: versao
+    attributes:
+      label: Versões
+      placeholder: operador 0.5.0, OpenShift 4.20
+    validations:
+      required: true
+  - type: textarea
+    id: problema
+    attributes:
+      label: O que aconteceu e o que você esperava
+    validations:
+      required: true
+  - type: textarea
+    id: passos
+    attributes:
+      label: Como reproduzir
+  - type: textarea
+    id: logs
+    attributes:
+      label: Logs e status do perfil
+      render: text

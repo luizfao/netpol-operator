@@ -1,0 +1,5 @@
+blank_issues_enabled: true
+contact_links:
+  - name: Relatar uma vulnerabilidade
+    url: https://github.com/luizfao/netpol-operator/security/advisories/new
+    about: Falhas de segurança não vão em issues públicas. Use o relato privado.

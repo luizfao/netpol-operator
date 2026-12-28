@@ -58,6 +58,8 @@ A `main` só recebe versões prontas. Para mudar algo:
 5. Com os testes do GitHub verdes, junte na `main` e crie a tag `vX.Y.Z` e a release.
 6. Confira em **Actions** se o workflow **Image** publicou a imagem `ghcr.io/luizfao/netpol-operator:vX.Y.Z`, o pacote (`-bundle`) e o catálogo (`-catalog`). O resumo dele mostra o digest, para [fixar a imagem](seguranca.md#antes-de-usar-em-produção).
 
+A `main` só muda por pull request, com os checks **Lint**, **Testes**, **E2E** e **govulncheck** verdes. Uma tag de versão não pode ser trocada nem apagada. Essas regras estão em [.github/rulesets](../.github/rulesets), e `hack/configurar-github.sh` as aplica com as outras configurações do repositório.
+
 A tag precisa ser igual à versão do `Makefile`; se não for, o workflow falha sem publicar. A imagem é só para `amd64`.
 
 ## Convenções
