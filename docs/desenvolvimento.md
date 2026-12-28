@@ -13,6 +13,7 @@ O projeto segue a estrutura do [Operator SDK](https://sdk.operatorframework.io/)
 | `internal/discovery` | Recebimento, coleta e exportação da [descoberta de tráfego](descoberta.md) |
 | `internal/audit` | Registro, webhook e comparação da [auditoria](auditoria.md) |
 | `internal/effectiveness` | Cobertura e leitura do log do OVN do [painel de efetividade](efetividade.md) |
+| `internal/version` | Versão gravada no binário |
 | `internal/install` | [Instalador do catálogo](catalogo.md): cria o operador conforme as opções. `manifests.yaml` é gerado por `make operand`. |
 | `config/olm`, `config/manifests` | O que vai no pacote do OLM, com os textos do formulário |
 | `config/operand` | O que o instalador cria |
@@ -37,6 +38,8 @@ make bundle               # gera e valida o pacote do OLM em bundle/
 ```
 
 O `make deploy-openshift` instala os manifestos como estão em `config/`, sem gerá-los de novo.
+
+A versão que a tela de ajuda mostra é gravada no binário por `--build-arg VERSION=…`. O `make docker-build` usa a do `Makefile`, e o GitHub Actions, a da tag. Sem ela, a tela diz que é uma imagem de desenvolvimento e aponta para a documentação da `main`.
 
 Para rodar o operador e a interface na sua máquina, contra o cluster do contexto atual:
 

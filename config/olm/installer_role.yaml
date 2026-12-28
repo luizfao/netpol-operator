@@ -15,6 +15,11 @@ rules:
 - apiGroups: ["storage.k8s.io"]
   resources: ["storageclasses"]
   verbs: ["list"]
+# A rede dos pods, que fica de fora da saída do operador.
+- apiGroups: ["config.openshift.io"]
+  resources: ["networks"]
+  resourceNames: ["cluster"]
+  verbs: ["get"]
 - apiGroups: ["admissionregistration.k8s.io"]
   resources: ["validatingadmissionpolicies", "validatingadmissionpolicybindings", "validatingwebhookconfigurations"]
   verbs: ["create"]
@@ -121,7 +126,7 @@ rules:
   verbs: ["create"]
 - apiGroups: ["networking.k8s.io"]
   resources: ["networkpolicies"]
-  resourceNames: ["netpol-operator-ingress", "netpol-operator-flows"]
+  resourceNames: ["netpol-operator-isolation", "netpol-operator-egress", "netpol-operator-ingress", "netpol-operator-flows"]
   verbs: ["patch", "delete"]
 # Passar pela trava de NetworkPolicies neste namespace.
 - apiGroups: ["netpol.luizfao.github.io"]
@@ -131,6 +136,6 @@ rules:
 - apiGroups: ["coordination.k8s.io"]
   resources: ["leases"]
   verbs: ["get", "create", "update"]
-- apiGroups: ["events.k8s.io"]
+- apiGroups: ["", "events.k8s.io"]
   resources: ["events"]
   verbs: ["create", "patch"]

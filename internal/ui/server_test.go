@@ -150,6 +150,7 @@ func TestPermissions(t *testing.T) {
 		for _, r := range [][3]string{
 			{"GET", "cluster", ""}, {"GET", "profiles", ""}, {"PUT", "profiles/base", profileJSON},
 			{"DELETE", "profiles/base", ""}, {"POST", "profiles/base/namespaces", `{"add":["loja"]}`}, {"POST", "preview", profileJSON},
+			{"POST", "impact", profileJSON}, {"GET", "profiles/base/impact", ""}, {"POST", "profiles/base/namespaces?dryRun=true", `{"add":["loja"]}`},
 			{"POST", "yaml/render", profileJSON}, {"POST", "yaml/parse", `{"yaml":""}`},
 			{"GET", "tests", ""}, {"POST", "namespaces/loja/tests", `{}`}, {"DELETE", "namespaces/loja/tests/t", ""},
 		} {

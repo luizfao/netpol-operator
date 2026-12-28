@@ -1920,6 +1920,35 @@ spec:
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
+  name: netpol-operator-egress
+  namespace: netpol-operator-system
+spec:
+  egress:
+  - ports:
+    - port: 5353
+      protocol: UDP
+    - port: 5353
+      protocol: TCP
+    to:
+    - namespaceSelector:
+        matchLabels:
+          kubernetes.io/metadata.name: openshift-dns
+  - ports:
+    - port: 6443
+      protocol: TCP
+  - ports:
+    - port: 443
+      protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: netpol-operator
+      control-plane: controller-manager
+  policyTypes:
+  - Egress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
   name: netpol-operator-flows
   namespace: netpol-operator-system
 spec:
@@ -1978,6 +2007,20 @@ spec:
       control-plane: controller-manager
   policyTypes:
   - Ingress
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: netpol-operator-isolation
+  namespace: netpol-operator-system
+spec:
+  podSelector:
+    matchExpressions:
+    - key: netpol.luizfao.github.io/test
+      operator: DoesNotExist
+  policyTypes:
+  - Ingress
+  - Egress
 ---
 apiVersion: route.openshift.io/v1
 kind: Route

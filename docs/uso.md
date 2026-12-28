@@ -14,6 +14,8 @@ Pela interface, use **Perfis > Criar perfil**. Ela abre com um isolamento de ent
 
 Por YAML, parta de [isolamento-padrao.yaml](../config/samples/isolamento-padrao.yaml). O campo `spec` de cada policy é o mesmo de uma NetworkPolicy do Kubernetes.
 
+Quando o perfil está em `Enforce`, a interface mostra antes de gravar quais namespaces passam a ter as policies, quais as têm atualizadas e quais deixam de tê-las. Nada muda até você confirmar. Se você sair do editor com alterações não salvas, ela avisa.
+
 Mude o modo para `Enforce` depois de conferir o status e a aba **Policies neste cluster**.
 
 ## Aplicar a um grupo de namespaces
@@ -32,7 +34,7 @@ O `*` vale em qualquer posição e substitui qualquer trecho do nome. Se vier no
 
 `"*"` sozinho vale para todos os namespaces que não são de sistema. Um nome que ainda não existe aparece como `NotFound` e recebe as policies assim que for criado.
 
-Na interface, a tela **Namespaces** inclui ou retira vários de uma vez da lista do perfil.
+Na interface, a tela **Namespaces** inclui ou retira vários de uma vez da lista do perfil. Ela também mostra o que muda antes de gravar.
 
 Um namespace pode estar em vários perfis. NetworkPolicies se somam: o que um perfil libera, outro não consegue fechar.
 
@@ -54,6 +56,8 @@ oc annotate namespace loja-api netpol.luizfao.github.io/profile=isolamento-padra
 ```
 
 ### Retirar
+
+Voltar o perfil para `DryRun` não remove nada: as policies que ele já aplicou continuam valendo, sem atualização.
 
 Tirar o namespace da lista remove as policies que o perfil criou nele. Excluir um perfil remove as policies dele de todos os namespaces, que ficam sem essas restrições.
 
@@ -138,6 +142,10 @@ A entrada vinda do router e do monitoramento não é testada. Confira a Route da
 ## Acompanhar os bloqueios
 
 Em **Namespaces**, selecione os namespaces e clique em **Ativar monitoramento**, ou ligue a chave em **Efetividade**, para ver o que as policies bloqueiam, com origem, destino e porta. A tela também mostra quanto do cluster está protegido e o que mudou desde a instalação. Veja [Efetividade das policies](efetividade.md).
+
+## Ajuda e versão instalada
+
+O botão **?**, no alto da interface, abre a ajuda. Ela mostra a versão instalada, os recursos opcionais ligados e os endereços da documentação dessa versão. O operador não consulta a internet para isso: os links abrem no seu navegador.
 
 ## Resolver problemas
 

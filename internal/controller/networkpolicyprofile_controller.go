@@ -224,20 +224,11 @@ func (r *NetworkPolicyProfileReconciler) ownedPolicies(ctx context.Context, p *v
 	}
 	out := map[string][]*networkingv1.NetworkPolicy{}
 	for i := range list.Items {
-		if np := &list.Items[i]; isOwned(p, np) {
+		if np := &list.Items[i]; profile.Owns(p, np) {
 			out[np.Namespace] = append(out[np.Namespace], np)
 		}
 	}
 	return out, nil
-}
-
-// isOwned aceita o ownerReference ou os labels, para que apagar só um deles
-// à mão não faça o operador perder a policy de vista.
-func isOwned(p *v1alpha1.NetworkPolicyProfile, np *networkingv1.NetworkPolicy) bool {
-	if ref := metav1.GetControllerOf(np); ref != nil {
-		return ref.UID == p.UID
-	}
-	return np.Labels[profile.LabelManagedBy] == profile.ManagerName && np.Labels[profile.LabelProfile] == p.Name
 }
 
 // wasApplied diz se esta mesma versão do perfil já estava em dia no namespace. Nesse caso todos

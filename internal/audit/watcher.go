@@ -88,7 +88,7 @@ func (w *Watcher) sweep(ctx context.Context) error {
 	check := func(key string, d diff, report func()) {
 		switch {
 		case d.known == d.actual:
-		case w.pending[key] == d:
+		case w.pending[key] == d && w.confirmed(ctx, key, d):
 			report()
 		default:
 			found[key] = d
@@ -104,6 +104,33 @@ func (w *Watcher) sweep(ctx context.Context) error {
 	}
 	w.pending = found
 	return nil
+}
+
+// confirmed confere a diferença direto na API. Com a conexão interrompida, o cache fica atrás do
+// registro do webhook, e o que ele ainda não viu pareceria apagado ou alterado.
+func (w *Watcher) confirmed(ctx context.Context, key string, d diff) bool {
+	id := parseKey(key)
+	var obj client.Object
+	switch id.Kind {
+	case KindPolicy:
+		obj = &networkingv1.NetworkPolicy{}
+	case KindProfile:
+		obj = &v1alpha1.NetworkPolicyProfile{}
+	default:
+		return true // as peças da instalação já são lidas direto da API
+	}
+	actual := ""
+	err := w.Live.Get(ctx, client.ObjectKey{Namespace: id.Namespace, Name: id.Name}, obj)
+	switch {
+	case err == nil:
+		if obj.GetDeletionTimestamp() == nil {
+			actual = hashOf(Doc(obj))
+		}
+	case !apierrors.IsNotFound(err):
+		logf.FromContext(ctx).Error(err, "não foi possível conferir", "tipo", id.Kind, "nome", id.Name)
+		return false
+	}
+	return actual == d.actual
 }
 
 func (w *Watcher) start(ctx context.Context, actual map[string]seen) {

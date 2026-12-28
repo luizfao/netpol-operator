@@ -2,6 +2,7 @@ package install
 
 import (
 	"context"
+	"net/netip"
 	"os"
 	"slices"
 	"strings"
@@ -19,6 +20,7 @@ import (
 	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
+	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
 	discoveryclient "k8s.io/client-go/discovery"
 	"k8s.io/client-go/rest"
@@ -29,6 +31,7 @@ import (
 	"sigs.k8s.io/yaml"
 
 	"github.com/luizfao/netpol-operator/api/v1alpha1"
+	"github.com/luizfao/netpol-operator/internal/nettest"
 )
 
 const ovnNamespace = "openshift-ovn-kubernetes"
@@ -43,7 +46,7 @@ func must(t *testing.T, err error) {
 }
 
 func options(all bool) *v1alpha1.NetPolOperatorSpec {
-	return &v1alpha1.NetPolOperatorSpec{NetworkPolicyGuard: all, WebInterface: all, Storage: all, AuditWebhook: all,
+	return &v1alpha1.NetPolOperatorSpec{NetworkPolicyGuard: all, WebInterface: all, Storage: all, AuditWebhook: all, RestrictEgress: all,
 		PolicyTests: all, EffectivenessPanel: all, TrafficDiscovery: all,
 		StorageSize: "5Gi", AuditRetentionDays: 365, FlowCollectorNamespace: "netobserv"}
 }
@@ -82,7 +85,7 @@ func TestRenderOptions(t *testing.T) {
 			for _, on := range []bool{true, false} {
 				spec := options(!on) // só esta opção difere das outras
 				tc.set(spec, on)
-				p, err := Render(spec, "redes", testImages)
+				p, err := Render(spec, "redes", testImages, nil)
 				must(t, err)
 				if got := find(p.Apply, tc.kind, tc.objName) != nil; got != on {
 					t.Errorf("ligada=%v: %s %s aplicado=%v", on, tc.kind, tc.objName, got)
@@ -112,12 +115,78 @@ func TestRenderOptions(t *testing.T) {
 	}
 }
 
+func TestRenderNetwork(t *testing.T) {
+	policy := func(p *Plan, name string) *networkingv1.NetworkPolicy {
+		t.Helper()
+		u := find(p.Apply, kindPolicy, name)
+		if u == nil {
+			t.Fatalf("%s não seria criada", name)
+		}
+		np := &networkingv1.NetworkPolicy{}
+		must(t, runtime.DefaultUnstructuredConverter.FromUnstructured(u.Object, np))
+		return np
+	}
+	for _, tc := range []struct {
+		restrict, ui bool
+		ports        []int
+	}{{true, true, []int{5353, 5353, 6443, 443}}, {true, false, []int{5353, 5353, 6443}}, {false, true, nil}, {false, false, nil}} {
+		spec := options(true)
+		spec.RestrictEgress, spec.WebInterface = tc.restrict, tc.ui
+		p, err := Render(spec, "redes", testImages, []netip.Prefix{
+			netip.MustParsePrefix("10.128.0.0/14"), netip.MustParsePrefix("fd01::/48"), netip.MustParsePrefix("10.128.0.0/14")})
+		must(t, err)
+
+		// Todo pod do namespace fica isolado, menos os de teste, qualquer que seja a opção.
+		deny := policy(p, "netpol-operator-isolation")
+		isolated, err := metav1.LabelSelectorAsSelector(&deny.Spec.PodSelector)
+		must(t, err)
+		if len(deny.Spec.Ingress)+len(deny.Spec.Egress) != 0 || len(deny.Spec.PolicyTypes) != 2 ||
+			!isolated.Matches(labels.Set{"app": "outro"}) || isolated.Matches(labels.Set{nettest.LabelTest: "x"}) {
+			t.Errorf("bloqueio padrão: %+v", deny.Spec)
+		}
+
+		egress := policy(p, egressName)
+		pods, err := metav1.LabelSelectorAsSelector(&egress.Spec.PodSelector)
+		must(t, err)
+		if !pods.Matches(labels.Set(deployment(t, p).Spec.Template.Labels)) || pods.Matches(labels.Set{"app": "outro"}) {
+			t.Errorf("a saída não é só a do operador: %+v", egress.Spec.PodSelector)
+		}
+		var ports []int
+		for _, r := range egress.Spec.Egress {
+			for _, port := range r.Ports {
+				ports = append(ports, port.Port.IntValue())
+			}
+			// Fora o DNS, nada alcança a rede dos pods, menos o router na porta do login.
+			for _, peer := range r.To {
+				switch {
+				case peer.IPBlock != nil && peer.IPBlock.CIDR == "0.0.0.0/0" && slices.Equal(peer.IPBlock.Except, []string{"10.128.0.0/14"}):
+				case peer.IPBlock != nil && peer.IPBlock.CIDR == "::/0" && slices.Equal(peer.IPBlock.Except, []string{"fd01::/48"}):
+				case peer.NamespaceSelector != nil && ports[len(ports)-1] != 6443:
+				default:
+					t.Errorf("destino %+v nas portas %v", peer, r.Ports)
+				}
+			}
+			if tc.restrict && len(r.To) == 0 {
+				t.Errorf("regra sem destino: %+v", r)
+			}
+		}
+		if open := len(egress.Spec.Egress) == 1 && len(egress.Spec.Egress[0].Ports)+len(egress.Spec.Egress[0].To) == 0; open == tc.restrict || !slices.Equal(ports, tc.ports) {
+			t.Errorf("restrita=%v interface=%v: %+v", tc.restrict, tc.ui, egress.Spec.Egress)
+		}
+		// O isolamento vem depois do que libera, para não cortar o operador em uma atualização.
+		if i := slices.IndexFunc(p.Apply, func(u *unstructured.Unstructured) bool { return u.GetName() == "netpol-operator-isolation" }); slices.ContainsFunc(p.Apply[i+1:],
+			func(u *unstructured.Unstructured) bool { return u.GetKind() == kindPolicy }) {
+			t.Error("o isolamento não é a última policy")
+		}
+	}
+}
+
 func TestRenderCustom(t *testing.T) {
 	spec := options(true)
 	spec.StorageSize, spec.StorageClassName = "20Gi", "rapida"
 	spec.FlowCollectorNamespace, spec.OAuthProxyImage, spec.DebugLogs = "coleta", "espelho/proxy:1", true
 	spec.Resources = &corev1.ResourceRequirements{Limits: corev1.ResourceList{corev1.ResourceMemory: resource.MustParse("2Gi")}}
-	p, err := Render(spec, "redes", testImages)
+	p, err := Render(spec, "redes", testImages, nil)
 	must(t, err)
 	for _, u := range append(slices.Clone(p.Apply), p.Remove...) {
 		raw, err := u.MarshalJSON()
@@ -150,13 +219,13 @@ func TestRenderCustom(t *testing.T) {
 	if index(p.Apply, kindGuardBinding, "netpol-operator-test-pods") > index(p.Apply, kindClusterRoleBinding, "netpol-operator-tests") {
 		t.Error("permissão antes da trava")
 	}
-	p, err = Render(options(false), "redes", testImages)
+	p, err = Render(options(false), "redes", testImages, nil)
 	must(t, err)
 	if index(p.Remove, kindGuardBinding, "netpol-operator-test-pods") < index(p.Remove, kindClusterRoleBinding, "netpol-operator-tests") {
 		t.Error("a trava sai antes da permissão")
 	}
 	spec.FlowCollectorNamespace = ""
-	if _, err := Render(spec, "redes", testImages); err == nil {
+	if _, err := Render(spec, "redes", testImages, nil); err == nil {
 		t.Error("um namespace vazio liberaria a porta para o cluster inteiro")
 	}
 }
@@ -180,7 +249,8 @@ func TestInstallInCluster(t *testing.T) {
 	ctx := context.Background()
 	env := &envtest.Environment{
 		CRDDirectoryPaths: []string{"../../config/crd/bases"}, ErrorIfCRDPathMissing: true,
-		CRDs: []*apiextensionsv1.CustomResourceDefinition{crd("route.openshift.io", "v1", kindRoute, "routes", apiextensionsv1.NamespaceScoped)},
+		CRDs: []*apiextensionsv1.CustomResourceDefinition{crd("route.openshift.io", "v1", kindRoute, "routes", apiextensionsv1.NamespaceScoped),
+			crd("config.openshift.io", "v1", "Network", "networks", apiextensionsv1.ClusterScoped)},
 	}
 	// O OpenShift liga este plugin: só define o dono de um objeto existente quem pode apagá-lo.
 	env.ControlPlane.GetAPIServer().Configure().Append("enable-admission-plugins", "OwnerReferencesPermissionEnforcement")
@@ -258,6 +328,8 @@ func TestInstallInCluster(t *testing.T) {
 	reconcile("NoDefaultStorageClass")
 	exists(&admissionv1.ValidatingAdmissionPolicy{}, "", "netpol-operator-networkpolicy-guard", false)
 	installManifests(ctx, t, admin)
+	must(t, admin.Create(ctx, &unstructured.Unstructured{Object: map[string]any{"apiVersion": "config.openshift.io/v1", "kind": "Network",
+		"metadata": map[string]any{"name": "cluster"}, "spec": map[string]any{"clusterNetwork": []any{map[string]any{"cidr": "10.128.0.0/14"}}}}}))
 	must(t, admin.Create(ctx, &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "padrao",
 		Annotations: map[string]string{"storageclass.kubernetes.io/is-default-class": "true"}}, Provisioner: "exemplo/x"}))
 	reconcile("OVNKubernetesMissing")
@@ -276,11 +348,7 @@ func TestInstallInCluster(t *testing.T) {
 	if len(d.Spec.Template.Spec.Containers) != 2 || d.OwnerReferences[0].UID != in.UID {
 		t.Errorf("deployment: %+v", d)
 	}
-	sa := &corev1.ServiceAccount{}
-	exists(sa, manifestNamespace, operatorName, true)
-	if !ownedBy(sa, in) {
-		t.Error("a conta da instalação anterior ficou sem dono")
-	}
+	checkAdopted(ctx, t, admin, in)
 	rb := &rbacv1.RoleBinding{}
 	exists(rb, ovnNamespace, ovnBinding, true)
 	if rb.RoleRef.Kind != "ClusterRole" {
@@ -359,12 +427,27 @@ func TestInstallInCluster(t *testing.T) {
 // a associação do painel, que o teste cria do jeito antigo.
 func installManifests(ctx context.Context, t *testing.T, admin client.Client) {
 	t.Helper()
-	previous, err := Render(options(true), manifestNamespace, testImages)
+	previous, err := Render(options(true), manifestNamespace, testImages, nil)
 	must(t, err)
 	for _, u := range previous.Apply {
 		if u.GetKind() != kindDeployment && u.GetName() != ovnBinding {
 			must(t, admin.Create(ctx, u))
 		}
+	}
+}
+
+// checkAdopted confere objetos que já existiam e passaram a ser do NetPolOperator.
+func checkAdopted(ctx context.Context, t *testing.T, admin client.Client, in *v1alpha1.NetPolOperator) {
+	t.Helper()
+	sa := &corev1.ServiceAccount{}
+	must(t, admin.Get(ctx, client.ObjectKey{Namespace: manifestNamespace, Name: operatorName}, sa))
+	if !ownedBy(sa, in) {
+		t.Error("a conta da instalação anterior ficou sem dono")
+	}
+	egress := &networkingv1.NetworkPolicy{}
+	must(t, admin.Get(ctx, client.ObjectKey{Namespace: manifestNamespace, Name: egressName}, egress))
+	if api := egress.Spec.Egress[1]; len(api.To) != 2 || !slices.Equal(api.To[0].IPBlock.Except, []string{"10.128.0.0/14"}) {
+		t.Errorf("a saída alcança a rede dos pods: %+v", api)
 	}
 }
 

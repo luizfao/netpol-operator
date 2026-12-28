@@ -157,6 +157,11 @@ spec:
                       More info: https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/
                     type: object
                 type: object
+              restrictEgress:
+                default: true
+                description: O operador só se conecta ao DNS, à API do cluster e ao
+                  login do OpenShift, pelas portas padrão.
+                type: boolean
               storage:
                 default: true
                 description: Guarda a auditoria, as coletas de tráfego e a primeira

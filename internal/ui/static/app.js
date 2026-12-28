@@ -1,14 +1,15 @@
 // Interface do netpol-operator. Sem dependências nem etapa de build.
 import {
-  $, alert, api, button, card, check, columns, control, datalist, details, dialog, emptyState, field, footer, form, go, h, href,
+  $, alert, api, button, card, check, columns, control, datalist, details, dialog, emptyState, errorState, field, footer, form, go, h, href,
   label, labels, leave, link, menu, notice, page, resource, run, search, table, tabs, toolbar, yamlView,
 } from './ui.js';
 import * as discovery from './discovery.js';
 import * as audit from './audit.js';
 import * as tests from './tests.js';
 import * as effectiveness from './effectiveness.js';
+import * as help from './help.js';
 
-const state = { me: null, cluster: null, profiles: [], policies: [], selected: new Set(), edit: null, draft: null };
+const state = { me: null, cluster: null, profiles: [], policies: [], selected: new Set(), edit: null, saved: null, draft: null };
 const DEFAULT_KEY = 'netpol.luizfao.github.io/profile';
 const NS_LABEL = 'kubernetes.io/metadata.name';
 const STATES = {
@@ -102,7 +103,7 @@ const newPolicy = {
 // ---------------------------------------------------------------- telas
 
 // Cada tela entra no menu por aqui. group é o título da seção do menu; show diz se o usuário a vê;
-// load busca os dados; view(...partes) recebe o resto do endereço e devolve page(...).
+// load busca os dados; view(...partes) recebe o resto do endereço e devolve page(...). Sem group, a tela fica fora do menu.
 const loadAdmin = async () => {
   [state.cluster, state.profiles, state.policies] = await Promise.all([api('GET', 'cluster'), api('GET', 'profiles'), api('GET', 'policies')]);
 };
@@ -116,10 +117,20 @@ const SCREENS = {
   discovery: { group: 'Rede do cluster', title: 'Descoberta de tráfego', show: () => state.me.discovery, load: discovery.load, view: (ns) => discovery.view(admin() && openDraft, ns) },
   effectiveness: { group: 'Segurança', title: 'Efetividade', show: () => state.me.effectiveness, load: effectiveness.load, view: (ns) => effectiveness.view(admin(), ns) },
   audit: { group: 'Segurança', title: 'Auditoria', show: () => state.me.audit, load: audit.load, view: audit.view },
+  help: { title: 'Ajuda', show: () => true, load: async () => { state.me = await api('GET', 'me'); }, view: () => help.view(state.me) },
 };
 
 const route = () => location.hash.replace(/^#\/?/, '').split('/').filter(Boolean).map(decodeURIComponent);
 const visible = () => Object.entries(SCREENS).filter(([, s]) => s.show());
+
+// drawNav marca a tela atual no menu. Ele aparece mesmo quando a tela não carrega.
+function drawNav(key) {
+  const groups = Object.groupBy(visible().filter(([, s]) => s.group), ([, s]) => s.group);
+  $('nav').replaceChildren(...Object.entries(groups).map(([group, list], i) => h('section', { class: 'pf-v6-c-nav__section', 'aria-labelledby': `nav-${i}` },
+    h('h2', { class: 'pf-v6-c-nav__section-title', id: `nav-${i}` }, group),
+    h('ul', { class: 'pf-v6-c-nav__list', role: 'list' }, list.map(([k, s]) => h('li', { class: 'pf-v6-c-nav__item' },
+      h('a', { class: `pf-v6-c-nav__link ${k === key ? 'pf-m-current' : ''}`, 'aria-current': k === key && 'page', href: href(k) }, h('span', { class: 'pf-v6-c-nav__link-text' }, s.title))))))));
+}
 
 let opening = 0;
 async function open() {
@@ -128,17 +139,19 @@ async function open() {
   const screen = SCREENS[key];
   if (!screen?.show()) { location.replace('#/'); return; }
   $('sidebar').classList.remove('pf-m-expanded');
-  await screen.load(...args);
+  let content;
+  try {
+    await screen.load(...args);
+  } catch (e) {
+    if (seq === opening) notice('');
+    content = page({ title: screen.title }, errorState(e, run(open)));
+  }
   if (seq !== opening) return; // o usuário já foi para outra tela
   leave();
   state.edit = null;
   document.title = `${screen.title} · Perfis de rede`;
-  const groups = Object.groupBy(visible(), ([, s]) => s.group);
-  $('nav').replaceChildren(...Object.entries(groups).map(([group, list], i) => h('section', { class: 'pf-v6-c-nav__section', 'aria-labelledby': `nav-${i}` },
-    h('h2', { class: 'pf-v6-c-nav__section-title', id: `nav-${i}` }, group),
-    h('ul', { class: 'pf-v6-c-nav__list', role: 'list' }, list.map(([k, s]) => h('li', { class: 'pf-v6-c-nav__item' },
-      h('a', { class: `pf-v6-c-nav__link ${k === key ? 'pf-m-current' : ''}`, 'aria-current': k === key && 'page', href: href(k) }, h('span', { class: 'pf-v6-c-nav__link-text' }, s.title))))))));
-  $('main').replaceChildren(...screen.view(...args));
+  drawNav(key);
+  $('main').replaceChildren(...(content ?? screen.view(...args)));
   $('main').scrollTop = 0;
 }
 
@@ -158,7 +171,7 @@ function viewProfiles(name) {
       draft.metadata.resourceVersion = same.metadata.resourceVersion;
       notice(`O perfil ${draft.metadata.name} já existe. Salvar substitui o conteúdo dele e o deixa em simulação.`);
     }
-    return viewEditor(draft);
+    return viewEditor(draft, !!draft);
   }
   if (name) {
     const p = state.profiles.find((x) => x.metadata.name === name);
@@ -183,17 +196,40 @@ function viewProfiles(name) {
         ns.length ? labels(Object.entries(Object.groupBy(ns, (n) => n.state)).map(([s, l]) => stateLabel(s, `${STATES[s][1]}: ${l.length}`, l.map((n) => `${n.name}${n.message ? `: ${n.message}` : ''}`).join('\n')))) : none(),
         menu(`Ações de ${p.metadata.name}`, [
           { text: 'Editar perfil', onclick: () => go('profiles', p.metadata.name) },
-          { text: 'Excluir perfil', danger: true, onclick: () => confirmDelete(p) },
+          { text: 'Excluir perfil', danger: true, onclick: run(() => confirmDelete(p)) },
         ]),
       ];
     },
   });
   return page({ title: 'Perfis', description, actions: create }, toolbar(search('Filtrar por nome', (v) => { filter = v; list.draw(); })), list);
 }
-function confirmDelete(p) {
-  const n = p.status?.appliedNamespaces ?? 0;
+
+// impactList diz quais namespaces mudam. Só aparecem as situações que ocorrem.
+const count = (n) => (n === 1 ? '1 namespace' : `${n} namespaces`);
+const impactList = (impact) => [
+  ['add', (n) => `${count(n)} ${n === 1 ? 'passa' : 'passam'} a ter as policies deste perfil`, 'O que elas não liberam fica bloqueado.'],
+  ['update', (n) => `${count(n)} ${n === 1 ? 'terá' : 'terão'} as policies atualizadas`],
+  ['remove', (n) => `${count(n)} ${n === 1 ? 'deixa' : 'deixam'} de ter as policies deste perfil`, 'O tráfego que só elas bloqueavam fica liberado.'],
+].filter(([key]) => impact[key].length).map(([key, title, text]) => h('section', { class: 'app-stack app-impact', 'data-impact': key },
+  h('h2', { class: 'pf-v6-c-title pf-m-md' }, title(impact[key].length)), text && h('p', { class: 'app-subtle' }, text),
+  h('ul', { class: 'app-labels', role: 'list' }, impact[key].map((n) => h('li', {}, resource('NS', n.name))))));
+const changes = (impact) => impact.add.length + impact.update.length + impact.remove.length;
+
+// confirmImpact mostra o que muda no cluster e só grava depois do sim. Sem mudança no cluster, grava direto.
+async function confirmImpact(title, action, impact, save, extra = []) {
+  if (!changes(impact) && !extra.length) { await save(); return; }
+  const system = [...impact.add, ...impact.update].filter((n) => n.system).map((n) => n.name);
+  dialog(title, [
+    system.length > 0 && alert('warning', 'Há namespaces de sistema nesta lista', `${system.join(', ')}: uma policy errada ali pode afetar o cluster inteiro.`),
+    extra, impactList(impact), impact.note && alert('info', 'As mudanças podem estar incompletas', impact.note),
+  ].filter(Boolean), action, save, { danger: system.length > 0 || impact.remove.length > 0 || extra.length > 0 });
+}
+const keptText = (impact) => (impact.kept.length ? ` Em simulação nada muda: as policies que ele já aplicou em ${count(impact.kept.length)} continuam valendo.` : '');
+
+async function confirmDelete(p) {
+  const impact = await api('GET', `profiles/${encodeURIComponent(p.metadata.name)}/impact`);
   dialog(`Excluir o perfil ${p.metadata.name}?`,
-    h('p', {}, n ? `As policies dele serão removidas de ${n} namespace(s), que ficam sem essas restrições de rede.` : 'Ele não está aplicado em nenhum namespace.'),
+    changes(impact) ? impactList(impact) : h('p', {}, 'Ele não tem policies em nenhum namespace.'),
     'Excluir', async () => { await api('DELETE', `profiles/${encodeURIComponent(p.metadata.name)}`); go('profiles'); notice(`Perfil ${p.metadata.name} excluído.`); }, { danger: true });
 }
 
@@ -201,7 +237,7 @@ function viewNamespaces() {
   const byNs = {};
   for (const p of state.profiles) for (const n of p.status?.namespaces ?? []) (byNs[n.name] ??= []).push({ ...n, profile: p.metadata.name });
   let filter = '';
-  const count = h('span', { class: 'app-subtle' });
+  const selected = h('span', { class: 'app-subtle' });
   const monitoring = state.me.effectiveness;
   // O botão liga o monitoramento e só passa a desligar quando todos os selecionados já o têm.
   const chosen = () => state.cluster.namespaces.filter((n) => state.selected.has(n.name));
@@ -212,7 +248,7 @@ function viewNamespaces() {
     await effectiveness.monitorAll(chosen().filter((n) => n.logging.enabled !== enabled), enabled, () => { state.selected.clear(); updateCount(); list.draw(); });
   }) });
   const updateCount = () => {
-    count.textContent = `${state.selected.size} selecionado(s)`;
+    selected.textContent = `${state.selected.size} selecionado(s)`;
     if (monitoring) monitor.querySelector('.pf-v6-c-button__text').textContent = allMonitored() ? 'Desativar monitoramento' : 'Ativar monitoramento';
   };
   updateCount();
@@ -234,24 +270,25 @@ function viewNamespaces() {
     const names = [...state.selected];
     if (!names.length || !select.value) throw new Error('Selecione ao menos um namespace e um perfil.');
     const p = state.profiles.find((x) => x.metadata.name === select.value);
+    const path = `profiles/${encodeURIComponent(p.metadata.name)}/namespaces`;
+    const body = add ? { add: names, allowSystem: true } : { remove: names };
+    const impact = await api('POST', `${path}?dryRun=true`, body);
+    if (impact.unchanged) throw new Error(`Nada a mudar: ${names.join(', ')} ${add ? 'já' : 'não'} ${names.length > 1 ? 'estão' : 'está'} na lista do perfil ${p.metadata.name}.`);
     const save = async () => {
-      await api('POST', `profiles/${encodeURIComponent(p.metadata.name)}/namespaces`, add ? { add: names, allowSystem: true } : { remove: names });
+      await api('POST', path, { ...body, generation: impact.generation });
       state.selected.clear();
       await new Promise((r) => setTimeout(r, 1200)); // tempo para o operador publicar o status
       go('namespaces');
-      notice(`Perfil ${p.metadata.name} ${add ? 'passa a valer em' : 'deixa de valer em'} ${names.length} namespace(s).`);
+      notice(p.spec.mode === 'DryRun' ? `${count(names.length)} ${add ? 'na lista' : 'fora da lista'} do perfil ${p.metadata.name}, que está em simulação.${keptText(impact)}`
+        : `Perfil ${p.metadata.name} ${add ? 'aplicado em' : 'retirado de'} ${count(names.length)}.`);
     };
     const system = names.filter((n) => state.cluster.namespaces.find((x) => x.name === n)?.system);
-    if (add && system.length) {
-      dialog('Aplicar em namespaces de sistema?', [
-        h('p', {}, `${system.join(', ')} ${system.length > 1 ? 'fazem' : 'faz'} parte da plataforma. Uma policy errada ali pode afetar o cluster inteiro.`),
-        h('p', {}, 'Ao confirmar, eles entram também na lista de namespaces de sistema liberados do perfil. Teste antes com o perfil em modo de simulação.'),
-      ], 'Aplicar', save, { danger: true });
-    } else await save();
+    await confirmImpact(add ? `Aplicar o perfil ${p.metadata.name}?` : `Retirar o perfil ${p.metadata.name}?`, add ? 'Aplicar' : 'Retirar', impact, save,
+      add && system.length ? [h('p', {}, `${system.join(', ')}: ao confirmar, ${system.length > 1 ? 'entram' : 'entra'} também na lista de namespaces de sistema liberados do perfil. Teste antes com o perfil em modo de simulação.`)] : []);
   };
   return page({ title: 'Namespaces', description: `Selecione namespaces para incluir na lista de um perfil ou retirar dela. Isso não altera os namespaces.${monitoring ? ' O monitoramento registra o que as policies bloqueiam e muda só uma anotação deles.' : ''}` },
     toolbar(search('Filtrar por nome', (v) => { filter = v; list.draw(); }), control(select),
-      button('Aplicar perfil', { variant: 'primary', onclick: run(assign(true)) }), button('Retirar perfil', { onclick: run(assign(false)) }), monitoring && monitor, count),
+      button('Aplicar perfil', { variant: 'primary', onclick: run(assign(true)) }), button('Retirar perfil', { onclick: run(assign(false)) }), monitoring && monitor, selected),
     list);
 }
 
@@ -311,11 +348,15 @@ const splitList = (text) => [...new Set(text.split(',').map((s) => s.trim()).fil
 
 let previewSeq = 0;
 let previewTimer;
-function viewEditor(existing) {
+// draft diz que o perfil veio da descoberta e ainda não foi gravado, então sair do editor o perde.
+function viewEditor(existing, draft = false) {
   state.edit = existing ? structuredClone(existing) : { metadata: { name: '' }, spec: { mode: 'DryRun', policies: [newPolicy.ingress(), newPolicy.egress()] } };
   state.editView = 'profile';
+  state.saved = draft ? '' : snapshot();
   return drawEditor();
 }
+const snapshot = () => JSON.stringify(sortKeys(payload()));
+const unsaved = () => state.edit !== null && snapshot() !== state.saved;
 const redraw = () => { const y = $('main').scrollTop; $('main').replaceChildren(...drawEditor()); $('main').scrollTop = y; };
 
 function drawEditor() {
@@ -357,11 +398,18 @@ function drawEditor() {
 
   const save = async (dry) => {
     if (!p.metadata.name) throw new Error('Dê um nome ao perfil.');
-    const saved = await api('PUT', `profiles/${encodeURIComponent(p.metadata.name)}${dry ? '?dryRun=true' : ''}`, payload());
+    const path = `profiles/${encodeURIComponent(p.metadata.name)}`;
+    const body = payload(); // o que a pessoa conferiu é o que vai ser gravado
+    await api('PUT', `${path}?dryRun=true`, body);
     if (dry) { notice('Perfil válido: a API do cluster aceitou todas as policies. Nada foi gravado.'); return; }
-    await new Promise((r) => setTimeout(r, 1000)); // tempo para o operador publicar o status
-    go('profiles');
-    notice(`Perfil ${saved.metadata.name} salvo.`);
+    const impact = await api('POST', 'impact', body);
+    await confirmImpact(`Salvar o perfil ${p.metadata.name} e aplicar as mudanças?`, isNew ? 'Criar e aplicar' : 'Salvar e aplicar', impact, async () => {
+      const saved = await api('PUT', path, body);
+      state.saved = snapshot();
+      await new Promise((r) => setTimeout(r, 1000)); // tempo para o operador publicar o status
+      go('profiles');
+      notice(`Perfil ${saved.metadata.name} salvo.${keptText(impact)}`);
+    });
   };
   const noDNS = spec.policies.some((x) => x.spec.policyTypes?.includes('Egress'))
     && !spec.policies.some((x) => (x.spec.egress ?? []).some((r) => !r.ports || r.ports.some((q) => [53, 5353].includes(q.port))));
@@ -503,10 +551,32 @@ $('nav-toggle').addEventListener('click', () => {
   $('sidebar').classList.toggle(matchMedia('(min-width: 75rem)').matches ? 'pf-m-collapsed' : 'pf-m-expanded');
 });
 $('skip').addEventListener('click', (e) => { e.preventDefault(); $('main').focus(); });
-addEventListener('hashchange', run(open));
 
-run(async () => {
-  state.me = await api('GET', 'me');
+// Com alterações não salvas, sair do editor pede confirmação. O endereço volta ao do editor até a resposta.
+let current = location.hash;
+addEventListener('hashchange', run(async () => {
+  const target = location.hash;
+  if (target !== current && unsaved()) {
+    history.replaceState(null, '', current || '#/');
+    dialog('Sair sem salvar?', h('p', {}, 'As alterações deste perfil serão perdidas.'), 'Sair sem salvar', async () => {
+      state.edit = null;
+      location.hash = target;
+    }, { danger: true, cancel: 'Continuar editando' });
+    return;
+  }
+  current = target;
+  await open();
+}));
+addEventListener('beforeunload', (e) => { if (unsaved()) e.preventDefault(); });
+
+async function start() {
+  try {
+    state.me = await api('GET', 'me');
+  } catch (e) {
+    $('main').replaceChildren(errorState(e, run(start)));
+    return;
+  }
   $('user').textContent = `${state.me.user}${state.me.admin ? '' : ' (somente leitura)'}`;
   await open();
-})().then(() => { if (!state.me) $('main').replaceChildren(); });
+}
+run(start)();

@@ -43,15 +43,22 @@ func TestProfileLimits(t *testing.T) {
 		many(`{"type":"Routes"}`, maxClusterEgress+1) + `]}]}}`
 	cidrs := `{"metadata":{"name":"a"},"spec":{"policies":[{"name":"a","spec":{"podSelector":{}},"clusterEgress":[{"type":"Routes","additionalCIDRs":[` +
 		many(`"10.0.0.1"`, maxCIDRs+1) + `]}]}]}}`
-	reader, editor := fakeAuth{"nodes": true}, fakeAuth{"nodes": true, profileResource: true}
-	for _, route := range [][2]string{{"POST", "yaml/render"}, {"POST", "preview"}, {"PUT", "profiles/a"}} {
-		for name, body := range map[string]string{"policies": policies, "clusterEgress": egress, "additionalCIDRs": cidrs} {
+	list := many(`"a"`, maxNamespaces+1)
+	namespaces := `{"metadata":{"name":"a"},"spec":{"namespaces":[` + list + `]}}`
+	reader, editor := fakeAuth{"nodes": true}, fakeAuth{"nodes": true, "namespaces": true, profileResource: true}
+	for _, route := range [][2]string{{"POST", "yaml/render"}, {"POST", "preview"}, {"POST", "impact"}, {"PUT", "profiles/a"}} {
+		for name, body := range map[string]string{"policies": policies, "clusterEgress": egress, "additionalCIDRs": cidrs, "namespaces": namespaces} {
 			if w := post(&Server{Auth: reader}, route[0], route[1], body); w.Code != http.StatusForbidden {
 				t.Errorf("%s com %s, sem permissão: %d %s", route[1], name, w.Code, w.Body)
 			}
 			if w := post(&Server{Auth: editor}, route[0], route[1], body); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "no máximo") {
 				t.Errorf("%s com %s: %d %s", route[1], name, w.Code, w.Body)
 			}
+		}
+	}
+	for _, in := range []string{`{"add":[` + list + `]}`, `{"remove":[` + list + `]}`} {
+		if w := post(&Server{Auth: editor}, "POST", "profiles/a/namespaces?dryRun=true", in); w.Code != http.StatusUnprocessableEntity {
+			t.Errorf("namespaces demais: %d %s", w.Code, w.Body)
 		}
 	}
 	if w := post(&Server{Auth: editor}, "POST", "yaml/render", profileJSON); w.Code != http.StatusOK {

@@ -14,6 +14,7 @@ O operador altera NetworkPolicies no cluster inteiro. Quem o controla controla o
 | O container é invadido | Sem root, sem capabilities, com disco somente leitura. A conta do operador só tem os verbos que o código usa. |
 | Um pod isolado usa a API do cluster | `ExternalNetworks` fecha a porta dela em qualquer IP ([0021](decisoes/0021-porta-da-api.md)) |
 | Um pod obtém as credenciais do nó pela nuvem | `ExternalNetworks` exclui `169.254.0.0/16` |
+| O pod do operador é usado para alcançar o resto da rede | O namespace começa isolado, e o operador só alcança o DNS, a API e o login ([0022](decisoes/0022-rede-do-operador.md)) |
 | O operador cria pods para testar policies | A permissão é separada, em `config/tests`, e outra trava só aceita pods de teste: sem conta, token, volume, variável ou privilégio ([0011](decisoes/0011-testes-com-trafego-real.md)) |
 | Alguém vê com quem uma aplicação fala | Ver uma coleta de tráfego exige a mesma permissão que alterar as NetworkPolicies do namespace |
 | O operador altera um namespace além do necessário | Outra trava só aceita que ele mude a anotação do log do OVN: nunca labels, outras anotações ou a existência do namespace ([0016](decisoes/0016-efetividade.md)) |

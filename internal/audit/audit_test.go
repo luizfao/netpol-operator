@@ -232,6 +232,31 @@ func TestWebhook(t *testing.T) {
 	}
 }
 
+// Com o cache atrasado, o que o webhook já registrou não pode virar uma exclusão que não houve.
+func TestWatcherChecksStaleCache(t *testing.T) {
+	scheme := runtime.NewScheme()
+	_ = clientgoscheme.AddToScheme(scheme)
+	_ = v1alpha1.AddToScheme(scheme)
+	np := policy("nova", nil)
+	stale := fake.NewClientBuilder().WithScheme(scheme).Build()
+	live := fake.NewClientBuilder().WithScheme(scheme).WithObjects(np).Build()
+	s := open(t, t.TempDir())
+	w := &Watcher{Store: s, Client: stale, Live: live}
+	must(t, w.sweep(ctx))
+	s.Record(ctx, Change(SourceAPI, nil, np))
+	for range 3 {
+		must(t, w.sweep(ctx))
+	}
+	if l := query(t, s, Filter{Source: SourceObserved}); len(l) != 0 {
+		t.Fatalf("exclusão que não houve: %+v", l)
+	}
+	must(t, live.Delete(ctx, np))
+	must(t, w.sweep(ctx))
+	if l := query(t, s, Filter{Source: SourceObserved}); len(l) != 1 || l[0].Action != ActionDelete {
+		t.Fatalf("a exclusão real se perdeu: %+v", l)
+	}
+}
+
 func TestWatcherFindsUnrecordedChanges(t *testing.T) {
 	scheme := runtime.NewScheme()
 	_ = clientgoscheme.AddToScheme(scheme)

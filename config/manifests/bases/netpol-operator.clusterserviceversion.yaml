@@ -12,7 +12,7 @@ metadata:
     description: Aplica NetworkPolicies a partir de perfis, com interface web, testes e auditoria.
     repository: https://github.com/luizfao/netpol-operator
     operatorframework.io/suggested-namespace-template: '{"apiVersion": "v1", "kind": "Namespace", "metadata": {"name": "netpol-operator-system", "labels": {"pod-security.kubernetes.io/enforce": "restricted", "pod-security.kubernetes.io/warn": "restricted"}}}'
-    operatorframework.io/initialization-resource: '{"apiVersion": "netpol.luizfao.github.io/v1alpha1", "kind": "NetPolOperator", "metadata": {"name": "cluster"}, "spec": {"networkPolicyGuard": true, "webInterface": true, "storage": true, "storageSize": "5Gi", "auditWebhook": true, "auditRetentionDays": 365, "policyTests": true, "effectivenessPanel": true, "trafficDiscovery": false, "flowCollectorNamespace": "netobserv", "debugLogs": false}}'
+    operatorframework.io/initialization-resource: '{"apiVersion": "netpol.luizfao.github.io/v1alpha1", "kind": "NetPolOperator", "metadata": {"name": "cluster"}, "spec": {"networkPolicyGuard": true, "restrictEgress": true, "webInterface": true, "storage": true, "storageSize": "5Gi", "auditWebhook": true, "auditRetentionDays": 365, "policyTests": true, "effectivenessPanel": true, "trafficDiscovery": false, "flowCollectorNamespace": "netobserv", "debugLogs": false}}'
     features.operators.openshift.io/disconnected: 'false'
     features.operators.openshift.io/fips-compliant: 'false'
 spec:
@@ -83,6 +83,11 @@ spec:
       - path: networkPolicyGuard
         displayName: Trava de NetworkPolicies
         description: Só administradores criam, alteram ou apagam NetworkPolicies, no cluster inteiro. Desligue se times ou pipelines gerenciam as próprias policies.
+        x-descriptors:
+        - urn:alm:descriptor:com.tectonic.ui:booleanSwitch
+      - path: restrictEgress
+        displayName: Restringir a saída do operador
+        description: O operador só se conecta ao DNS, à API do cluster (porta 6443) e ao login do OpenShift (porta 443). Desligue se o seu cluster usa outras portas. Os demais pods do namespace continuam isolados.
         x-descriptors:
         - urn:alm:descriptor:com.tectonic.ui:booleanSwitch
       - path: webInterface

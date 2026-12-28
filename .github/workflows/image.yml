@@ -49,6 +49,7 @@ jobs:
       - name: Build
         run: |
           docker build -t "$IMG" \
+            --build-arg "VERSION=${GITHUB_REF_NAME#v}" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" \
             --label "org.opencontainers.image.revision=$GITHUB_SHA" \
             --label "org.opencontainers.image.version=$GITHUB_REF_NAME" \
