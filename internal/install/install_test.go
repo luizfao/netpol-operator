@@ -182,6 +182,8 @@ func TestInstallInCluster(t *testing.T) {
 		CRDDirectoryPaths: []string{"../../config/crd/bases"}, ErrorIfCRDPathMissing: true,
 		CRDs: []*apiextensionsv1.CustomResourceDefinition{crd("route.openshift.io", "v1", kindRoute, "routes", apiextensionsv1.NamespaceScoped)},
 	}
+	// O OpenShift liga este plugin: só define o dono de um objeto existente quem pode apagá-lo.
+	env.ControlPlane.GetAPIServer().Configure().Append("enable-admission-plugins", "OwnerReferencesPermissionEnforcement")
 	cfg, err := env.Start()
 	must(t, err)
 	t.Cleanup(func() { _ = env.Stop() })
@@ -255,6 +257,7 @@ func TestInstallInCluster(t *testing.T) {
 
 	reconcile("NoDefaultStorageClass")
 	exists(&admissionv1.ValidatingAdmissionPolicy{}, "", "netpol-operator-networkpolicy-guard", false)
+	installManifests(ctx, t, admin)
 	must(t, admin.Create(ctx, &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "padrao",
 		Annotations: map[string]string{"storageclass.kubernetes.io/is-default-class": "true"}}, Provisioner: "exemplo/x"}))
 	reconcile("OVNKubernetesMissing")
@@ -272,6 +275,11 @@ func TestInstallInCluster(t *testing.T) {
 	exists(d, manifestNamespace, operatorName, true)
 	if len(d.Spec.Template.Spec.Containers) != 2 || d.OwnerReferences[0].UID != in.UID {
 		t.Errorf("deployment: %+v", d)
+	}
+	sa := &corev1.ServiceAccount{}
+	exists(sa, manifestNamespace, operatorName, true)
+	if !ownedBy(sa, in) {
+		t.Error("a conta da instalação anterior ficou sem dono")
 	}
 	rb := &rbacv1.RoleBinding{}
 	exists(rb, ovnNamespace, ovnBinding, true)
@@ -347,6 +355,19 @@ func TestInstallInCluster(t *testing.T) {
 	}
 }
 
+// installManifests cria o resto da instalação por manifestos, sem dono. Ficam de fora o Deployment e
+// a associação do painel, que o teste cria do jeito antigo.
+func installManifests(ctx context.Context, t *testing.T, admin client.Client) {
+	t.Helper()
+	previous, err := Render(options(true), manifestNamespace, testImages)
+	must(t, err)
+	for _, u := range previous.Apply {
+		if u.GetKind() != kindDeployment && u.GetName() != ovnBinding {
+			must(t, admin.Create(ctx, u))
+		}
+	}
+}
+
 func parseOne(t *testing.T, doc string) *unstructured.Unstructured {
 	t.Helper()
 	u := &unstructured.Unstructured{}
@@ -377,6 +398,21 @@ func testAccess(ctx context.Context, t *testing.T, admin client.Client, as func(
 		t.Errorf("quem só tem edit no namespace criou um teste: %v", err)
 	}
 	must(t, rede.Create(ctx, test("b")))
+	// O controlador de templates tem admin no cluster e, com ele, os papéis que o OLM agrega.
+	const templates = "system:serviceaccount:openshift-infra:template-instance-controller"
+	for _, role := range []string{"olm-edit", "netpol-operator-admin"} {
+		must(t, admin.Create(ctx, &rbacv1.ClusterRoleBinding{ObjectMeta: metav1.ObjectMeta{Name: "templates-" + role},
+			RoleRef:  rbacv1.RoleRef{APIGroup: rbacv1.GroupName, Kind: "ClusterRole", Name: role},
+			Subjects: []rbacv1.Subject{{APIGroup: rbacv1.GroupName, Kind: "User", Name: templates}}}))
+	}
+	controller, _ := as(templates)
+	policy := &networkingv1.NetworkPolicy{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "de-template"}}
+	if err := controller.Create(ctx, policy); err == nil || !strings.Contains(err.Error(), "netpol-operator-networkpolicy-guard") {
+		t.Errorf("NetworkPolicy de um template: %v", err)
+	}
+	if err := controller.Create(ctx, test("de-template")); err == nil || !strings.Contains(err.Error(), "netpol-operator-test-access") {
+		t.Errorf("teste de um template: %v", err)
+	}
 	in := &v1alpha1.NetPolOperator{}
 	must(t, admin.Get(ctx, client.ObjectKey{Name: v1alpha1.NetPolOperatorName}, in))
 	if err := ana.Update(ctx, in); !apierrors.IsForbidden(err) {

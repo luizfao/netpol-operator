@@ -1755,7 +1755,8 @@ spec:
       alterá-las neste namespace.
     reason: Forbidden
   variables:
-  - expression: authorizer.group('netpol.luizfao.github.io').resource('networkpolicyprofiles').check('update').allowed()
+  - expression: request.userInfo.username != 'system:serviceaccount:openshift-infra:template-instance-controller'
+      && authorizer.group('netpol.luizfao.github.io').resource('networkpolicyprofiles').check('update').allowed()
     name: editaPerfis
   - expression: oldObject != null && ( oldObject.metadata.?labels['app.kubernetes.io/managed-by'].orValue('')
       == 'netpol-operator' || oldObject.metadata.?ownerReferences.orValue([]).exists(r,
@@ -1787,7 +1788,8 @@ spec:
       resources:
       - networkpolicytests
   validations:
-  - expression: authorizer.group('netpol.luizfao.github.io').resource('networkpolicyprofiles').check('update').allowed()
+  - expression: request.userInfo.username != 'system:serviceaccount:openshift-infra:template-instance-controller'
+      && authorizer.group('netpol.luizfao.github.io').resource('networkpolicyprofiles').check('update').allowed()
     message: Só quem edita perfis (NetworkPolicyProfile) cria testes de policies.
       Peça a um administrador.
     reason: Forbidden
