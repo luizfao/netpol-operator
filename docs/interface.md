@@ -7,6 +7,7 @@ A interface segue o console do OpenShift: usa o CSS e as fontes do [PatternFly 6
 | `ui.js` | Peças prontas: página, tabela, formulário, etiqueta, janela, aviso |
 | `app.js` | Menu, endereços e telas de perfis, namespaces, policies e cluster |
 | `app.css` | Só o que o PatternFly não tem |
+| `help.js` | Ajuda: versão instalada e endereços da documentação |
 | `theme.js` | Tema claro ou escuro, conforme o sistema |
 | `vendor/patternfly-*` | Parte do PatternFly em uso, gerada por `make patternfly` |
 
@@ -60,6 +61,7 @@ A tela abre em `#/exemplo`. As partes seguintes do endereço chegam como argumen
 | Confirmar ou abrir formulário | `dialog(título, corpo, ação, fn, { danger, wide })` |
 | Avisar o resultado | `notice(texto, erro)`; dentro da página, `alert(tipo, título, texto)` |
 | Lista vazia | `emptyState(título, texto, botão)` |
+| Tela que não carregou | nada: se `load` falhar, a tela mostra o motivo e **Tentar de novo** |
 | Mudar de tela | `link(texto, ...partes)`, `go(...partes)` |
 | Ligar e desligar na hora | `switcher(...)`, a chave do console; veja `effectiveness.js` |
 | Atualizar sozinha | `setInterval` que chama `.draw()`, com `onLeave(() => clearInterval(id))` |
@@ -70,6 +72,8 @@ A tela abre em `#/exemplo`. As partes seguintes do endereço chegam como argumen
 - A CSP só aceita arquivos do próprio servidor. Não use `style="…"`, scripts na página nem endereços externos.
 - Cor e espaço saem das variáveis `--pf-t--global--*`, para o tema escuro funcionar.
 - Cada tela tem um só botão `primary`. O que apaga ou pode derrubar algo pede confirmação com `danger: true`.
+- O que muda policies no cluster passa por `confirmImpact`, no `app.js`, que mostra os namespaces antes ([0023](decisoes/0023-conferir-antes-de-aplicar.md)).
+- Documento novo que interesse a quem usa entra também em `DOCS`, no `help.js`.
 - Não use o logotipo da Red Hat ou do OpenShift: o projeto não é um produto deles.
 
 ## Atualizar o PatternFly

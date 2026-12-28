@@ -4,6 +4,13 @@ O projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). Antes 
 
 ## 0.6.0
 
+### Novidades
+
+- **A interface mostra o que muda antes de aplicar.** Salvar, aplicar, retirar ou excluir um perfil lista os namespaces afetados e só grava depois da confirmação. Se outra pessoa alterar o perfil nesse meio-tempo, nada é gravado.
+- **Tela de ajuda**, no botão **?**, com a versão instalada, os recursos ligados e os links da documentação dessa versão.
+- O editor avisa ao sair com alterações não salvas.
+- Uma tela que não carrega mostra o motivo e o botão **Tentar de novo**.
+
 ### Segurança
 
 - **O namespace do operador começa isolado.** O operador só se conecta ao DNS, à API do cluster e ao login do OpenShift; o instalador, só ao DNS e à API; e qualquer outro pod fica sem rede. Antes de atualizar, [confira as portas da API e do login](docs/configuracao.md#rede-do-operador): se não forem a 6443 e a 443, libere-as.
