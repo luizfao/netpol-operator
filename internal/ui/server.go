@@ -490,6 +490,9 @@ func (s *Server) assign(r *http.Request, u *authnv1.UserInfo) (any, error) {
 	if err := decode(r.Body, &in); err != nil {
 		return nil, err
 	}
+	if max(len(in.Add), len(in.Remove)) > maxNamespaces {
+		return nil, tooMany("namespaces", maxNamespaces)
+	}
 	var before, p *v1alpha1.NetworkPolicyProfile
 	tried := false
 	err := retry.RetryOnConflict(retry.DefaultRetry, func() error {
@@ -607,6 +610,7 @@ const (
 	maxPolicies      = 100
 	maxClusterEgress = 3
 	maxCIDRs         = 100
+	maxNamespaces    = 1000
 )
 
 func decodeProfile(body io.Reader) (*v1alpha1.NetworkPolicyProfile, error) {
@@ -626,6 +630,9 @@ func decodeProfile(body io.Reader) (*v1alpha1.NetworkPolicyProfile, error) {
 	p := &v1alpha1.NetworkPolicyProfile{}
 	if err := decode(bytes.NewReader(raw), p); err != nil {
 		return nil, err
+	}
+	if max(len(p.Spec.Namespaces), len(p.Spec.AllowedSystemNamespaces)) > maxNamespaces {
+		return nil, tooMany("namespaces", maxNamespaces)
 	}
 	for _, t := range p.Spec.Policies {
 		if len(t.ClusterEgress) > maxClusterEgress {
