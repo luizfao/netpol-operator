@@ -21,6 +21,7 @@ import (
 	authzv1 "k8s.io/api/authorization/v1"
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	"k8s.io/apimachinery/pkg/api/equality"
 	apierrors "k8s.io/apimachinery/pkg/api/errors"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/client-go/util/retry"
@@ -34,6 +35,7 @@ import (
 	"github.com/luizfao/netpol-operator/internal/discovery"
 	"github.com/luizfao/netpol-operator/internal/effectiveness"
 	"github.com/luizfao/netpol-operator/internal/profile"
+	"github.com/luizfao/netpol-operator/internal/version"
 )
 
 //go:embed static
@@ -109,6 +111,8 @@ func (s *Server) Handler() http.Handler {
 	mux.Handle("PUT /api/profiles/{name}", s.api(s.saveProfile))
 	mux.Handle("DELETE /api/profiles/{name}", s.api(s.deleteProfile))
 	mux.Handle("POST /api/profiles/{name}/namespaces", s.api(s.assign))
+	mux.Handle("GET /api/profiles/{name}/impact", s.api(s.deleteImpact))
+	mux.Handle("POST /api/impact", s.api(s.saveImpact))
 	mux.Handle("POST /api/preview", s.api(s.preview))
 	mux.Handle("GET /api/audit", s.api(s.listAudit))
 	mux.HandleFunc("GET /api/audit/export", s.exportAudit)
@@ -236,7 +240,7 @@ func (s *Server) me(r *http.Request, u *authnv1.UserInfo) (any, error) {
 	if err != nil {
 		return nil, err
 	}
-	return map[string]any{"user": u.Username, "admin": admin, "audit": auditor,
+	return map[string]any{"user": u.Username, "admin": admin, "audit": auditor, "version": version.Version,
 		"policyTests": s.PolicyTests, "discovery": s.Traffic != nil, "effectiveness": s.Effect != nil}, nil
 }
 
@@ -463,16 +467,25 @@ func (s *Server) deleteProfile(r *http.Request, u *authnv1.UserInfo) (any, error
 }
 
 // assign inclui ou retira namespaces da lista do perfil. Os namespaces não são alterados.
+// Com ?dryRun=true, só devolve o que mudaria no cluster.
 func (s *Server) assign(r *http.Request, u *authnv1.UserInfo) (any, error) {
 	ctx, name := r.Context(), r.PathValue("name")
 	if err := s.require(ctx, u, "update", v1alpha1.GroupVersion.Group, profileResource, name); err != nil {
 		return nil, err
+	}
+	dryRun := r.URL.Query().Get("dryRun") == "true"
+	if dryRun {
+		if err := s.require(ctx, u, "list", "", "namespaces", ""); err != nil {
+			return nil, err
+		}
 	}
 	var in struct {
 		Add    []string `json:"add"`
 		Remove []string `json:"remove"`
 		// AllowSystem libera também os namespaces de sistema incluídos.
 		AllowSystem bool `json:"allowSystem"`
+		// Generation é a do perfil que a pessoa conferiu. Se ele mudou desde então, nada é gravado.
+		Generation int64 `json:"generation"`
 	}
 	if err := decode(r.Body, &in); err != nil {
 		return nil, err
@@ -483,6 +496,9 @@ func (s *Server) assign(r *http.Request, u *authnv1.UserInfo) (any, error) {
 		p, tried = &v1alpha1.NetworkPolicyProfile{}, false
 		if err := s.Client.Get(ctx, client.ObjectKey{Name: name}, p); err != nil {
 			return err
+		}
+		if in.Generation != 0 && in.Generation != p.Generation {
+			return &httpError{http.StatusConflict, "o perfil mudou enquanto você conferia; confira de novo antes de confirmar"}
 		}
 		before = p.DeepCopy()
 		for _, n := range in.Remove {
@@ -509,9 +525,23 @@ func (s *Server) assign(r *http.Request, u *authnv1.UserInfo) (any, error) {
 				p.Spec.AllowedSystemNamespaces = append(p.Spec.AllowedSystemNamespaces, n)
 			}
 		}
+		if dryRun {
+			return nil
+		}
 		tried = true
 		return s.Client.Update(ctx, p)
 	})
+	if dryRun {
+		if err != nil {
+			return nil, err
+		}
+		out, err := s.impact(ctx, p)
+		if err != nil {
+			return nil, err
+		}
+		out.Unchanged = equality.Semantic.DeepEqual(before.Spec, p.Spec)
+		return out, nil
+	}
 	if tried {
 		s.recordChange(r, u, before, p, err)
 	}

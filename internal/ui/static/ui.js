@@ -23,7 +23,7 @@ export async function api(method, path, body) {
     body: body && JSON.stringify(body),
   });
   const data = await res.json().catch(() => ({ error: `Resposta inesperada do servidor (HTTP ${res.status}). Recarregue a página.` }));
-  if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+  if (!res.ok) throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { status: res.status });
   return data;
 }
 
@@ -135,8 +135,8 @@ export function menu(label, items) {
 }
 
 // dialog abre uma janela de confirmação ou formulário. fn pode lançar erro, que aparece nela.
-// danger marca ações que apagam ou podem derrubar algo; wide dá espaço a um YAML.
-export function dialog(title, body, action, fn, { danger = false, wide = false } = {}) {
+// danger marca ações que apagam ou podem derrubar algo; wide dá espaço a um YAML; cancel é o texto do botão de desistir.
+export function dialog(title, body, action, fn, { danger = false, wide = false, cancel = 'Cancelar' } = {}) {
   const d = $('dialog');
   d.classList.toggle('app-wide', wide);
   const error = h('div', { role: 'alert' });
@@ -157,8 +157,9 @@ export function dialog(title, body, action, fn, { danger = false, wide = false }
   h('div', { class: 'pf-v6-c-modal-box__body app-stack' }, body, error),
   h('footer', { class: 'pf-v6-c-modal-box__footer' },
     button(action, { variant: danger ? 'danger' : 'primary', type: 'submit' }),
-    button('Cancelar', { variant: 'link', onclick: () => d.close() }))));
-  d.showModal();
+    button(cancel, { variant: 'link', onclick: () => d.close() }))));
+  notice(''); // um aviso antigo confundiria a pergunta
+  if (!d.open) d.showModal();
 }
 
 // ---------------------------------------------------------------- página
@@ -199,6 +200,17 @@ export const emptyState = (title, body, ...actions) => h('div', { class: 'pf-v6-
     h('div', { class: 'pf-v6-c-empty-state__title' }, h('h2', { class: 'pf-v6-c-empty-state__title-text' }, title))),
   body && h('div', { class: 'pf-v6-c-empty-state__body' }, body),
   actions.length > 0 && h('div', { class: 'pf-v6-c-empty-state__footer' }, h('div', { class: 'pf-v6-c-empty-state__actions' }, actions))));
+
+// errorState ocupa a tela que não carregou: diz o motivo e oferece tentar de novo.
+export function errorState(error, retry) {
+  const expired = error.status === 401;
+  const el = emptyState(expired ? 'Sua sessão terminou' : 'Não foi possível carregar esta tela', expired ? 'Recarregue a página para entrar de novo.' : error.message,
+    expired ? button('Recarregar a página', { variant: 'primary', onclick: () => location.reload() }) : button('Tentar de novo', { variant: 'primary', onclick: retry }));
+  el.classList.add('pf-m-danger');
+  el.setAttribute('role', 'alert');
+  el.querySelector('.pf-v6-c-empty-state__icon').replaceChildren(icon('danger'));
+  return el;
+}
 
 // details lista pares [nome, valor], em colunas quando há espaço.
 export const details = (pairs) => h('dl', { class: 'pf-v6-c-description-list app-details' }, pairs.map(([k, v]) => h('div', { class: 'pf-v6-c-description-list__group' },

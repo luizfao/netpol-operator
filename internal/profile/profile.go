@@ -91,6 +91,20 @@ func SystemAllowed(p *v1alpha1.NetworkPolicyProfile, name string) bool {
 	return matchesAny(p.Spec.AllowedSystemNamespaces, name)
 }
 
+// Selects diz se o perfil põe policies no namespace: ele o escolhe e, se for de sistema, o libera.
+func Selects(p *v1alpha1.NetworkPolicyProfile, ns *corev1.Namespace, operatorNamespace string) bool {
+	return Matches(p, ns) != NoMatch && (!IsSystem(ns.Name, operatorNamespace) || SystemAllowed(p, ns.Name))
+}
+
+// Owns diz se a policy pertence ao perfil. Aceita o ownerReference ou os labels, para que apagar
+// só um deles à mão não faça o operador perder a policy de vista.
+func Owns(p *v1alpha1.NetworkPolicyProfile, np *networkingv1.NetworkPolicy) bool {
+	if ref := metav1.GetControllerOf(np); ref != nil {
+		return ref.UID == p.UID
+	}
+	return np.Labels[LabelManagedBy] == ManagerName && np.Labels[LabelProfile] == p.Name
+}
+
 // PolicyName é o nome do objeto no namespace. O nome da policy não pode ter ponto,
 // então a combinação nunca é ambígua entre perfis.
 func PolicyName(profileName, policyName string) string {
