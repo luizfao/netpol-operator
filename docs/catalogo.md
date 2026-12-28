@@ -3,7 +3,7 @@
 Instala o operador pelo console do OpenShift, com as opções em um formulário.
 
 > [!NOTE]
-> Este caminho ainda não foi testado em um OpenShift real. Use primeiro em um cluster de teste.
+> Testado no OpenShift 4.20.49 com a versão 0.5.2: instalar, atualizar, remover e instalar de novo, por `oc`. O formulário do console ainda não foi testado. Use primeiro em um cluster de teste.
 
 ## Antes de começar
 
@@ -99,6 +99,11 @@ O cluster procura versões novas a cada hora. Com aprovação manual, a atualiza
 
 2. Em **Installed Operators**, desinstale o **NetPol Operator**. Se você pular o passo 1, o operador e as travas continuam no cluster.
 3. Para apagar também a auditoria, apague o namespace `netpol-operator-system`. Para apagar os perfis e as policies deles, apague os CRDs `*.netpol.luizfao.github.io`.
+
+Se for instalar de novo, considere que:
+
+- As travas não valem enquanto o operador estiver removido.
+- A instalação nova gera outro token para a descoberta de tráfego. Copie-o para o `FlowCollector`, como em [Trocar o token](descoberta.md#trocar-o-token), ou o operador recusa os envios.
 
 ## Resolver problemas
 
