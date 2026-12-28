@@ -2,6 +2,8 @@
 
 Operador para OpenShift que aplica NetworkPolicies a partir de perfis. O perfil reúne as policies e a lista de namespaces em que elas valem. O operador as cria, desfaz alterações manuais e as remove quando o namespace sai da lista. Os namespaces das aplicações não são alterados, a não ser que você ligue o monitoramento de bloqueios, que usa uma anotação.
 
+![Animação em sete passos: a descoberta sugere um perfil, o administrador confere e aplica, o operador cria as NetworkPolicies nos namespaces do perfil, o tráfego não liberado é bloqueado, uma alteração feita por fora é desfeita, um teste confere o resultado, e a efetividade e a auditoria mostram o que aconteceu.](docs/imagens/visao-geral.svg)
+
 ```yaml
 apiVersion: netpol.luizfao.github.io/v1alpha1
 kind: NetworkPolicyProfile
