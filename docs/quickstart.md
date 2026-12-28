@@ -18,7 +18,7 @@ Este guia instala pela linha de comando. Para instalar pelo console, siga [Insta
 ## 1. Instale
 
 ```sh
-export IMG=ghcr.io/luizfao/netpol-operator:v0.5.0
+export IMG=ghcr.io/luizfao/netpol-operator:v0.5.1
 make deploy-openshift IMG=$IMG KUBECTL=oc
 oc -n netpol-operator-system rollout status deployment/netpol-operator-controller-manager
 ```
@@ -33,7 +33,7 @@ Se você está atualizando uma instalação sem volume, este passo cria um. Os r
 Só é necessário se o cluster não alcança o `ghcr.io` ou se você mudou o código. Precisa de Podman ou Docker e de um registry de onde o cluster possa baixar a imagem. O Go não é necessário: a compilação ocorre dentro do container.
 
 ```sh
-export IMG=quay.io/SEU_USUARIO/netpol-operator:v0.5.0
+export IMG=quay.io/SEU_USUARIO/netpol-operator:v0.5.1
 make docker-build docker-push IMG=$IMG CONTAINER_TOOL=podman
 make deploy-openshift IMG=$IMG KUBECTL=oc
 ```

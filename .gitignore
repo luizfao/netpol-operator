@@ -9,6 +9,7 @@ bin/*
 /bundle.Dockerfile
 /catalog/configs/
 /catalog/opm
+/catalog/grpc_health_probe
 Dockerfile.cross
 
 # Test binary, built with `go test -c`

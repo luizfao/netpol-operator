@@ -11,5 +11,9 @@ entries:
   name: alpha
   entries:
   - name: netpol-operator.v0.5.0
+  - name: netpol-operator.v0.5.1
+    replaces: netpol-operator.v0.5.0
 - schema: olm.bundle
-  image: ghcr.io/luizfao/netpol-operator-bundle:v0.5.0
+  image: ghcr.io/luizfao/netpol-operator-bundle@sha256:2980735d0b0053e9c0063adb5d239bb42d192af55e6bd552393440cb0c8af819 # v0.5.0
+- schema: olm.bundle
+  image: ghcr.io/luizfao/netpol-operator-bundle:v0.5.1

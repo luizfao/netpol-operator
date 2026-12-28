@@ -44,7 +44,7 @@ jobs:
           eed05ce8d6c21bb4acf4683f270ea7fd69ecf492cb58459c5689575c80800921  bin/opm
           EOF
           chmod +x bin/operator-sdk bin/opm
-          cp bin/opm catalog/opm
+          hack/catalog-tools.sh
 
       - name: Build
         run: |
@@ -80,6 +80,7 @@ jobs:
           make catalog BUNDLE_IMG="$BUNDLE_IMG" BUNDLE_REF="$BUNDLE_DIGEST"
           docker build -f catalog/Dockerfile -t "$CATALOG:$GITHUB_REF_NAME" -t "$CATALOG:latest" \
             --label "org.opencontainers.image.source=$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" catalog
+          hack/test-catalog.sh "$CATALOG:$GITHUB_REF_NAME"
           docker push "$CATALOG:$GITHUB_REF_NAME"
           docker push "$CATALOG:latest"
           docker inspect --format '{{index .RepoDigests 0}}' "$CATALOG:latest" | tee -a "$GITHUB_STEP_SUMMARY"
