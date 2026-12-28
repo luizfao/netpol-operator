@@ -257,14 +257,7 @@ func TestInstallInCluster(t *testing.T) {
 
 	reconcile("NoDefaultStorageClass")
 	exists(&admissionv1.ValidatingAdmissionPolicy{}, "", "netpol-operator-networkpolicy-guard", false)
-	// O resto da instalação por manifestos, sem dono. O Deployment e a associação do painel já existem.
-	previous, err := Render(options(true), manifestNamespace, testImages)
-	must(t, err)
-	for _, u := range previous.Apply {
-		if u.GetKind() != kindDeployment && u.GetName() != ovnBinding {
-			must(t, admin.Create(ctx, u))
-		}
-	}
+	installManifests(ctx, t, admin)
 	must(t, admin.Create(ctx, &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: "padrao",
 		Annotations: map[string]string{"storageclass.kubernetes.io/is-default-class": "true"}}, Provisioner: "exemplo/x"}))
 	reconcile("OVNKubernetesMissing")
@@ -359,6 +352,19 @@ func TestInstallInCluster(t *testing.T) {
 	exists(d, manifestNamespace, operatorName, true)
 	if pod := d.Spec.Template.Spec; len(pod.Containers) != 1 || len(pod.Volumes) != 0 || len(pod.Containers[0].Ports) != 0 {
 		t.Errorf("sobraram partes das opções desligadas: %+v", pod)
+	}
+}
+
+// installManifests cria o resto da instalação por manifestos, sem dono. Ficam de fora o Deployment e
+// a associação do painel, que o teste cria do jeito antigo.
+func installManifests(ctx context.Context, t *testing.T, admin client.Client) {
+	t.Helper()
+	previous, err := Render(options(true), manifestNamespace, testImages)
+	must(t, err)
+	for _, u := range previous.Apply {
+		if u.GetKind() != kindDeployment && u.GetName() != ovnBinding {
+			must(t, admin.Create(ctx, u))
+		}
 	}
 }
 
