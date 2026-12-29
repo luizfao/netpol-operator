@@ -279,6 +279,13 @@ func main() {
 		setupLog.Error(err, "unable to create controller", "controller", "NetworkPolicyProfile")
 		os.Exit(1)
 	}
+	if operatorNamespace != "" { // fora do cluster, em desenvolvimento, não há onde guardar que ele já foi criado
+		if err := mgr.Add(&controller.DefaultProfile{Client: mgr.GetClient(), Reader: mgr.GetAPIReader(),
+			Namespace: operatorNamespace, Audit: auditStore}); err != nil {
+			setupLog.Error(err, "unable to add the default profile to manager")
+			os.Exit(1)
+		}
+	}
 	if policyTests {
 		if err := setupPolicyTests(mgr, operatorNamespace, discover, effect, auditStore); err != nil {
 			setupLog.Error(err, "unable to create controller", "controller", "NetworkPolicyTest")

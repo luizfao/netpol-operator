@@ -1,0 +1,57 @@
+# Perfil que o operador cria na primeira vez que inicia. Ele nasce em simulação e sem namespaces:
+# nada muda no cluster até alguém escolher onde aplicá-lo. As policies são as mesmas de
+# config/samples/isolamento-padrao.yaml, que explica cada regra; um teste compara os dois.
+apiVersion: netpol.luizfao.github.io/v1alpha1
+kind: NetworkPolicyProfile
+metadata:
+  name: isolamento-padrao
+spec:
+  description: Entrada só do próprio namespace, do router e do monitoramento. Saída para DNS, próprio namespace, rotas e fora do cluster.
+  mode: DryRun
+  policies:
+  - name: entrada
+    spec:
+      podSelector: {}
+      policyTypes: [Ingress]
+      ingress:
+      - from:
+        - podSelector: {}
+      - from:
+        - namespaceSelector:
+            matchLabels:
+              policy-group.network.openshift.io/ingress: ""
+      - from:
+        - namespaceSelector:
+            matchLabels:
+              policy-group.network.openshift.io/host-network: ""
+          podSelector: {}
+      - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-monitoring
+      - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-user-workload-monitoring
+  - name: saida
+    spec:
+      podSelector: {}
+      policyTypes: [Egress]
+      egress:
+      - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: openshift-dns
+          podSelector:
+            matchLabels:
+              dns.operator.openshift.io/daemonset-dns: default
+        ports:
+        - protocol: UDP
+          port: 5353
+        - protocol: TCP
+          port: 5353
+      - to:
+        - podSelector: {}
+    clusterEgress:
+    - type: ExternalNetworks
+    - type: Routes

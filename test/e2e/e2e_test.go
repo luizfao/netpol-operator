@@ -352,6 +352,15 @@ var _ = Describe("Manager", Ordered, func() {
 			))
 		})
 
+		It("should bring the default profile, without any namespace", func() {
+			Eventually(func(g Gomega) {
+				out, err := exec.Command("kubectl", "get", "npp", "isolamento-padrao", "-o",
+					"jsonpath={.spec.mode}/{.spec.namespaces}/{.status.matchedNamespaces}").Output()
+				g.Expect(err).NotTo(HaveOccurred())
+				g.Expect(string(out)).To(Equal("DryRun//0"))
+			}).Should(Succeed())
+		})
+
 		// +kubebuilder:scaffold:e2e-webhooks-checks
 
 		It("should test the policies in force with real connections", func() {

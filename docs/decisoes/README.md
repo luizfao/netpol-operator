@@ -27,3 +27,4 @@ Cada arquivo registra uma decisão, o motivo e o que se perde com ela. Para muda
 | [0021](0021-porta-da-api.md) | Fechar a porta da API em qualquer IP externo | Aceita |
 | [0022](0022-rede-do-operador.md) | O namespace do operador começa isolado | Aceita |
 | [0023](0023-conferir-antes-de-aplicar.md) | Mostrar o que muda antes de aplicar, e ajuda sem consultar a internet | Aceita |
+| [0024](0024-perfil-padrao.md) | A instalação já traz um perfil padrão | Aceita |

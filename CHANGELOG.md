@@ -2,6 +2,12 @@
 
 O projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). Antes da 1.0, uma versão nova pode mudar campos do perfil; quando isso acontecer, estará descrito aqui.
 
+## 0.7.0
+
+- **A instalação já traz um perfil pronto.** O operador cria o `isolamento-padrao` na primeira vez que inicia, em simulação e sem namespaces: nada muda no cluster até você [escolher onde aplicá-lo](docs/quickstart.md#2-escolha-onde-aplicar-o-perfil-padrão). Ao atualizar, você também o recebe, uma vez.
+- Se você editar ou apagar esse perfil, as atualizações respeitam a sua mudança. Se já tem um com o mesmo nome, ele fica como está.
+- O operador ganha a permissão de criar ConfigMaps no próprio namespace e de ler o `netpol-operator-default-profile`, onde anota que o perfil já foi criado.
+
 ## 0.6.2
 
 ### Descoberta de tráfego

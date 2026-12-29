@@ -32,6 +32,8 @@ spec:
 
     Use o namespace sugerido, `netpol-operator-system`.
 
+    A instalação já traz o perfil `isolamento-padrao`, em simulação e sem namespaces. Nada é bloqueado até você escolher onde aplicá-lo.
+
     ## Outro operador necessário
 
     Só a **descoberta de tráfego** precisa de outro operador, o [Network Observability](https://docs.redhat.com/pt-br/documentation/openshift_container_platform/4.22/html/network_observability/installing-network-observability-operators), da Red Hat. Ele não é instalado junto. O [guia](https://github.com/luizfao/netpol-operator/blob/main/docs/descoberta.md) mostra como ligar os dois.
