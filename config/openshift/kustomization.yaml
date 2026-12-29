@@ -20,3 +20,19 @@ patches:
     kind: Deployment
     name: netpol-operator-controller-manager
   path: args_patch.yaml
+
+# A trava dos pods de teste só aceita a imagem do operador, qualquer que seja a escolhida.
+replacements:
+- source:
+    kind: Deployment
+    name: netpol-operator-controller-manager
+    fieldPath: spec.template.spec.containers.[name=manager].image
+  targets:
+  - select:
+      kind: ValidatingAdmissionPolicy
+      name: netpol-operator-test-pods
+    fieldPaths:
+    - spec.variables.[name=imagem].expression
+    options:
+      delimiter: "'"
+      index: 1

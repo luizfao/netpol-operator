@@ -233,7 +233,7 @@ var _ = Describe("NetworkPolicyTest", Ordered, func() {
 		op, err := client.New(operatorConfig(), client.Options{Scheme: scheme.Scheme})
 		Expect(err).NotTo(HaveOccurred())
 		pod := func(change func(*corev1.Pod)) *corev1.Pod {
-			p := nettest.NewPod(nettest.PodOptions{Namespace: "default", Name: "p", TestUID: "u", Image: "x"})
+			p := nettest.NewPod(nettest.PodOptions{Namespace: "default", Name: "p", TestUID: "u", Image: "controller:latest"})
 			change(p)
 			return p
 		}
@@ -257,9 +257,10 @@ var _ = Describe("NetworkPolicyTest", Ordered, func() {
 			"rede do nó": func(p *corev1.Pod) { p.Spec.HostNetwork = true },
 			"privilégio": func(p *corev1.Pod) { p.Spec.Containers[0].SecurityContext = &corev1.SecurityContext{Privileged: &yes} },
 			"outro cont.": func(p *corev1.Pod) {
-				p.Spec.Containers = append(p.Spec.Containers, corev1.Container{Name: "b", Image: "x"})
+				p.Spec.Containers = append(p.Spec.Containers, corev1.Container{Name: "b", Image: "controller:latest"})
 			},
-			"conta": func(p *corev1.Pod) { p.Spec.ServiceAccountName = "outra" },
+			"imagem": func(p *corev1.Pod) { p.Spec.Containers[0].Image = "outra/manager:1" },
+			"conta":  func(p *corev1.Pod) { p.Spec.ServiceAccountName = "outra" },
 			"porta": func(p *corev1.Pod) {
 				p.Spec.Containers[0].Ports = []corev1.ContainerPort{{ContainerPort: 1, HostPort: 1}}
 			},

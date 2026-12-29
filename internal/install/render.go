@@ -36,6 +36,7 @@ const (
 	routeName         = "netpol-operator-ui"
 	flowsName         = "netpol-operator-flows"
 	egressName        = "netpol-operator-egress"
+	podGuardName      = "netpol-operator-test-pods"
 	ovnBinding        = "netpol-operator-ovn-logs"
 	cookieSecret      = "netpol-operator-ui-cookie"
 	tokenSecret       = "netpol-operator-flows-token"
@@ -85,7 +86,7 @@ var components = map[string]component{
 	pvcName:                                              storage,
 	"netpol-operator-audit":                              auditWebhook,
 	"netpol-operator-tests":                              policyTests,
-	"netpol-operator-test-pods":                          policyTests,
+	podGuardName:                                         policyTests,
 	"netpol-operator-test-monitoring":                    policyTests,
 	"netpol-operator-test-access":                        policyTests,
 	"netpol-operator-effectiveness":                      effectiveness,
@@ -194,10 +195,32 @@ func customize(u *unstructured.Unstructured, spec *v1alpha1.NetPolOperatorSpec, 
 		case egressName:
 			return setEgress(u, spec, podNetworks)
 		}
+	case kindGuard:
+		if u.GetName() == podGuardName {
+			return setGuardedImage(u, images.Manager)
+		}
 	case kindDeployment:
 		return customizeDeployment(u, spec, enabled, images)
 	}
 	return nil
+}
+
+// setGuardedImage diz à trava dos pods de teste qual é a imagem do operador, a única que ela aceita.
+func setGuardedImage(u *unstructured.Unstructured, image string) error {
+	if strings.ContainsAny(image, `'\`) {
+		return fmt.Errorf("imagem inválida: %q", image)
+	}
+	vars, _, err := unstructured.NestedSlice(u.Object, "spec", "variables")
+	if err != nil {
+		return err
+	}
+	for i := range vars {
+		if v, ok := vars[i].(map[string]any); ok && v["name"] == "imagem" {
+			v["expression"] = "'" + image + "'"
+			return unstructured.SetNestedSlice(u.Object, vars, "spec", "variables")
+		}
+	}
+	return errors.New("a variável imagem não existe")
 }
 
 func setFlowsSource(u *unstructured.Unstructured, namespace string) error {

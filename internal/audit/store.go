@@ -211,7 +211,8 @@ func (s *Store) Record(ctx context.Context, e Event) {
 		e.State = hashOf(e.After)
 	}
 	e.Before, e.After = limit(e.Before), limit(e.After)
-	e.Message, e.Object.Name = cut(e.Message, maxMessage), cut(e.Object.Name, maxName)
+	e.Message = cut(e.Message, maxMessage)
+	e.Object.Namespace, e.Object.Name = cut(e.Object.Namespace, maxName), cut(e.Object.Name, maxName)
 	line, sum, err := formatLine(&e)
 	if err != nil {
 		logf.FromContext(ctx).Error(err, "falha ao montar o registro de auditoria")

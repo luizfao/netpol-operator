@@ -1135,6 +1135,12 @@ rules:
   - list
   - watch
 - apiGroups:
+  - ""
+  resources:
+  - resourcequotas
+  verbs:
+  - list
+- apiGroups:
   - admissionregistration.k8s.io
   resourceNames:
   - netpol-operator-namespace-annotation
@@ -1859,6 +1865,9 @@ spec:
       || !object.spec.hostIPC))
     message: pods de teste não têm conta própria, token, volumes, initContainers nem
       acesso ao nó
+  - expression: request.operation == 'DELETE' || object.spec.containers.all(c, c.image
+      == variables.imagem)
+    message: pods de teste só usam a imagem do operador
   - expression: request.operation == 'DELETE' || ( size(object.spec.containers) ==
       1 && object.spec.containers.all(c, has(c.command) && c.command == ['/manager']
       && has(c.args) && size(c.args) > 0 && c.args[0] == 'probe' && !has(c.env) &&
@@ -1871,6 +1880,8 @@ spec:
   variables:
   - expression: 'request.operation == ''DELETE'' ? oldObject : object'
     name: pod
+  - expression: '''controller:latest'''
+    name: imagem
 ---
 apiVersion: admissionregistration.k8s.io/v1
 kind: ValidatingAdmissionPolicyBinding

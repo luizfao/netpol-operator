@@ -18,6 +18,9 @@ spec:
   variables:
   - name: pod
     expression: "request.operation == 'DELETE' ? oldObject : object"
+  # A instalação troca pela imagem do operador: o Makefile, o kustomize (config/openshift) ou o instalador.
+  - name: imagem
+    expression: "'controller:latest'"
   validations:
   - expression: "request.operation in ['CREATE', 'DELETE']"
     message: o operador não altera pods
@@ -33,6 +36,8 @@ spec:
       (!has(object.spec.hostPID) || !object.spec.hostPID) &&
       (!has(object.spec.hostIPC) || !object.spec.hostIPC))
     message: pods de teste não têm conta própria, token, volumes, initContainers nem acesso ao nó
+  - expression: "request.operation == 'DELETE' || object.spec.containers.all(c, c.image == variables.imagem)"
+    message: pods de teste só usam a imagem do operador
   - expression: >-
       request.operation == 'DELETE' || (
       size(object.spec.containers) == 1 && object.spec.containers.all(c,

@@ -241,7 +241,7 @@ deploy-openshift: check-storage ## Install operator, web UI and NetworkPolicy gu
 	@$(KUBECTL) -n $(OPERATOR_NAMESPACE) get secret netpol-operator-ui-cookie >/dev/null 2>&1 || \
 		openssl rand -hex 16 | tr -d '\n' | \
 		$(KUBECTL) -n $(OPERATOR_NAMESPACE) create secret generic netpol-operator-ui-cookie --from-file=cookie=/dev/stdin
-	$(KUBECTL) kustomize $(OVERLAY) | sed "s#image: controller:latest#image: $(IMG)#" | $(KUBECTL) apply -f -
+	$(KUBECTL) kustomize $(OVERLAY) | sed "s#controller:latest#$(IMG)#" | $(KUBECTL) apply -f -
 
 # Sem uma StorageClass, o volume nunca é criado e o operador não sobe. É melhor avisar antes de instalar.
 .PHONY: check-storage

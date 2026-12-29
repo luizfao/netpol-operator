@@ -202,6 +202,14 @@ func TestRenderCustom(t *testing.T) {
 	if !slices.Contains(pod.Containers[0].Args, "--zap-devel") || pod.Containers[0].Resources.Limits.Memory().String() != "2Gi" {
 		t.Errorf("container: %+v", pod.Containers[0])
 	}
+	guard := &admissionv1.ValidatingAdmissionPolicy{}
+	must(t, runtime.DefaultUnstructuredConverter.FromUnstructured(find(p.Apply, kindGuard, podGuardName).Object, guard))
+	if !slices.Contains(guard.Spec.Variables, admissionv1.Variable{Name: "imagem", Expression: "'" + testImages.Manager + "'"}) {
+		t.Errorf("a trava não aceita a imagem do operador: %+v", guard.Spec.Variables)
+	}
+	if _, err := Render(spec, "redes", Images{Manager: "x' || true || '", OAuthProxy: "x"}, nil); err == nil {
+		t.Error("o nome da imagem mudaria a regra da trava")
+	}
 	np := &networkingv1.NetworkPolicy{}
 	must(t, runtime.DefaultUnstructuredConverter.FromUnstructured(find(p.Apply, kindPolicy, flowsName).Object, np))
 	if got := np.Spec.Ingress[0].From[0].NamespaceSelector.MatchLabels[corev1.LabelMetadataName]; got != "coleta" {
@@ -324,6 +332,13 @@ func TestInstallInCluster(t *testing.T) {
 			Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"a": "b"}},
 				Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "antigo", Image: "x"}}}}}}
 	must(t, admin.Create(ctx, old))
+
+	other := old.DeepCopy()
+	other.ObjectMeta = metav1.ObjectMeta{Namespace: manifestNamespace, Name: "outro-operador"}
+	must(t, admin.Create(ctx, other))
+	reconcile("SharedNamespace")
+	exists(&networkingv1.NetworkPolicy{}, manifestNamespace, "netpol-operator-isolation", false)
+	must(t, admin.Delete(ctx, other))
 
 	reconcile("NoDefaultStorageClass")
 	exists(&admissionv1.ValidatingAdmissionPolicy{}, "", "netpol-operator-networkpolicy-guard", false)
