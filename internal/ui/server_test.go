@@ -215,6 +215,8 @@ func TestPermissions(t *testing.T) {
 		}
 	})
 
+	t.Run("editor", func(t *testing.T) { testEditor(t, srv, c) })
+
 	t.Run("admin pede, vê e apaga um teste", func(t *testing.T) { testPolicyTests(t, srv) })
 
 	t.Run("a API recusa NetworkPolicy de quem não é admin", func(t *testing.T) {
@@ -377,6 +379,40 @@ func testDelegation(t *testing.T, c client.Client, as func(string, ...string) cl
 	}
 	if err := caio.Create(ctx, grant("loja", "time-do-caio")); !apierrors.IsForbidden(err) || !strings.Contains(err.Error(), "manage") {
 		t.Errorf("conceder a si mesmo: %v", err)
+	}
+}
+
+// testEditor confere os dados do editor: o que o cluster tem, a prévia e as gravações recusadas.
+func testEditor(t *testing.T, srv *httptest.Server, c client.Client) {
+	ctx := context.Background()
+	must(t, c.Create(ctx, &corev1.Service{ObjectMeta: metav1.ObjectMeta{Namespace: "loja", Name: "pedidos"}, Spec: corev1.ServiceSpec{
+		Selector: map[string]string{"app": "pedidos"}, Ports: []corev1.ServicePort{{Port: 80, TargetPort: intstr.FromInt32(8080)}}}}))
+	var got Cluster
+	code, body := call(t, srv, "admin-token", "GET", "cluster", "")
+	must(t, json.Unmarshal([]byte(body), &got))
+	i := slices.IndexFunc(got.Services, func(s Service) bool { return s.Namespace == "loja" && s.Name == "pedidos" })
+	if code != 200 || i < 0 || got.Services[i].Egress == nil || !slices.Equal(got.Services[i].Ports, []string{"8080/TCP"}) {
+		t.Errorf("Service: %d %s", code, body)
+	}
+	if !slices.Contains(got.Namespaces, Namespace{Name: "loja"}) || !slices.Contains(got.Namespaces, Namespace{Name: "kube-system", System: true}) {
+		t.Errorf("namespaces: %+v", got.Namespaces)
+	}
+
+	if code, body := call(t, srv, "admin-token", "POST", "preview", profileJSON); code != 200 || !strings.Contains(body, "name: base.deny") || !strings.Contains(body, "podSelector: {}") {
+		t.Errorf("prévia: %d %s", code, body)
+	}
+	for _, r := range []struct {
+		name, method, path, body string
+		want                     int
+	}{
+		{"prévia ilegível", "POST", "preview", `{`, 400},
+		{"nome diferente do endereço", "PUT", "profiles/outro", profileJSON, 400},
+		{"criar por cima de um perfil que existe", "PUT", "profiles/base", profileJSON, 409},
+		{"versão antiga", "PUT", "profiles/base", strings.Replace(profileJSON, `"name":"base"`, `"name":"base","resourceVersion":"1"`, 1), 409},
+	} {
+		if code, body := call(t, srv, "admin-token", r.method, r.path, r.body); code != r.want {
+			t.Errorf("%s: %d %s", r.name, code, body)
+		}
 	}
 }
 

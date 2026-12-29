@@ -152,6 +152,7 @@ func TestEffectiveness(t *testing.T) {
 		t.Errorf("o painel do administrador deveria ter tudo: %s", body)
 	}
 
+	checkBlocks(t, srv)
 	checkTestMonitoring(t, root, srv)
 	checkDriftCache(t, s, policy)
 	if code, body := call(t, srv, "user-token", "PUT", "effectiveness/loja/monitoring", `{"enabled":false,"allowed":false}`); code != 200 || annotation("loja") != "" {
@@ -159,6 +160,28 @@ func TestEffectiveness(t *testing.T) {
 	}
 	checkMonitoringAudit(t, s.Audit)
 	checkNamespaceGuard(t, root, operator)
+}
+
+// Os bloqueios mostram quem fala com quem: só os vê quem gerencia as policies do namespace.
+func checkBlocks(t *testing.T, srv *httptest.Server) {
+	t.Helper()
+	var got struct {
+		Name     string
+		System   bool
+		Policies int
+		Logging  effectiveness.Logging
+	}
+	code, body := call(t, srv, "user-token", "GET", "effectiveness/loja", "")
+	must(t, json.Unmarshal([]byte(body), &got))
+	if code != 200 || got.Name != "loja" || got.System || got.Policies != 1 || !got.Logging.Enabled {
+		t.Errorf("bloqueios de loja: %d %s", code, body)
+	}
+	if code, body := call(t, srv, "user-token", "GET", "effectiveness/financeiro", ""); code != 403 {
+		t.Errorf("bloqueios de outro time: %d %s", code, body)
+	}
+	if code, body := call(t, srv, "admin-token", "GET", "effectiveness/nao-existe", ""); code != 404 {
+		t.Errorf("namespace que não existe: %d %s", code, body)
+	}
 }
 
 // Trocar o monitoramento em um teste exige gerenciar as policies do namespace, além de criar testes.

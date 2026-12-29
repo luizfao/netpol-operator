@@ -90,7 +90,8 @@ func TestFactsWithoutActiveCollection(t *testing.T) {
 		}
 		return current, nil
 	}
-	if next.Facts(ctx) != nil || next.Facts(ctx) != nil || calls != 1 {
+	first, second := next.Facts(ctx), next.Facts(ctx)
+	if first != nil || second != nil || calls != 1 {
 		t.Errorf("uma falha não pode se repetir a cada pedido: %d leituras", calls)
 	}
 	fail = false

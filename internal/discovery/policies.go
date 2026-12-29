@@ -186,12 +186,7 @@ func (c *Collection) classify(r *Row, f *cluster.Facts) {
 			r.port, r.addrs = port, target.Addrs
 		}
 		if target.HostNetwork {
-			r.Class, r.addrs = ClassNode, r.IPs
-			if r.MoreIPs { // a coleta não guardou todos; um DaemonSet usa os IPs dos nós
-				for _, n := range f.Nodes {
-					r.addrs = append(slices.Clone(r.addrs), n.IPs...)
-				}
-			}
+			r.Class, r.addrs = ClassNode, r.hostAddrs(f)
 		} else if len(r.addrs) > 0 {
 			r.Class = ClassNode // Service sem pods selecionáveis: endpoints nos nós ou fora do cluster
 		} else if len(target.Labels) == 0 {
@@ -209,6 +204,23 @@ func (c *Collection) classify(r *Row, f *cluster.Facts) {
 			r.Class = ClassRoutes
 		}
 	}
+}
+
+// hostAddrs são os IPs de um destino na rede dos nós. Quando a coleta não guardou todos, valem os
+// de todos os nós, como em um DaemonSet.
+func (r *Row) hostAddrs(f *cluster.Facts) []string {
+	if !r.MoreIPs {
+		return r.IPs
+	}
+	return slices.Concat(r.IPs, nodeIPs(f))
+}
+
+func nodeIPs(f *cluster.Facts) []string {
+	var out []string
+	for _, n := range f.Nodes {
+		out = append(out, n.IPs...)
+	}
+	return out
 }
 
 func within(ip string, cidrs []string) bool {
@@ -334,9 +346,7 @@ func (c *Collection) add(t *v1alpha1.PolicyTemplate, r *Row, facts *cluster.Fact
 		}
 		addrs := r.addrs
 		if r.Direction == Ingress && r.Class == ClassNode {
-			for _, n := range facts.Nodes {
-				addrs = append(slices.Clone(addrs), n.IPs...)
-			}
+			addrs = slices.Concat(addrs, nodeIPs(facts))
 		}
 		for _, a := range slices.Compact(slices.Sorted(slices.Values(addrs))) {
 			ip, err := netip.ParseAddr(a)

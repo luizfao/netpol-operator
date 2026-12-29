@@ -106,7 +106,7 @@ Para testar, o operador cria pods nos namespaces. Uma ValidatingAdmissionPolicy 
 
 Um teste pode ligar ou desligar o monitoramento do namespace enquanto roda. Outra trava, `netpol-operator-test-monitoring`, só aceita isso de quem pode alterar as NetworkPolicies dele. Depende do [painel de efetividade](#painel-de-efetividade).
 
-Os pods usam a imagem do operador. Se ela estiver no registry interno do OpenShift, os namespaces testados precisam poder baixá-la:
+Os pods usam a imagem do operador, e a trava só aceita ela. Se um webhook do cluster troca o endereço das imagens, os pods de teste são recusados: exclua dele os pods com o label `netpol.luizfao.github.io/test`. Se a imagem estiver no registry interno do OpenShift, os namespaces testados precisam poder baixá-la:
 
 ```sh
 oc adm policy add-role-to-group system:image-puller system:serviceaccounts:NAMESPACE -n netpol-operator-system

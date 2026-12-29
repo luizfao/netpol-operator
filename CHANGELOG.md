@@ -2,6 +2,29 @@
 
 O projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). Antes da 1.0, uma versão nova pode mudar campos do perfil; quando isso acontecer, estará descrito aqui.
 
+## 0.6.1
+
+Revisão de todo o código, com mais testes. Atualize antes de fazer novas coletas de tráfego.
+
+### Descoberta de tráfego
+
+- Uma conexão que o destino recusou aparece como **sem resposta**, desmarcada, mesmo quando a recusa chega em um fluxo separado.
+- A resposta de um pod acessado por um Service vale também quando a coleta viu o pod e o Service em fluxos diferentes.
+- Os labels dos workloads são relidos durante a coleta. O perfil gerado usa os atuais.
+- Um destino na rede dos nós visto em mais de 10 IPs gera uma regra com os IPs de todos os nós, e a tela avisa.
+- Depois de um reinício do operador, as policies de uma coleta guardada são geradas com os dados atuais do cluster.
+- Uma coleta não passa para um namespace recriado com o mesmo nome. Ela é descartada, e isso fica na [auditoria](docs/auditoria.md).
+
+### Aplicação dos perfis
+
+- Se a cota de NetworkPolicies do namespace não comporta o perfil inteiro, nada é aplicado e o status explica. O operador ganha a permissão de listar `resourcequotas`.
+- O operador tenta de novo a cada 5 minutos quando um namespace está em `Error`, e não só em `Conflict`.
+
+### Instalação e testes de policies
+
+- O instalador do catálogo exige um [namespace só para o operador](docs/catalogo.md#resolver-problemas).
+- Os pods de teste só usam a [imagem do operador](docs/configuracao.md#testes-de-policies).
+
 ## 0.6.0
 
 ### Novidades

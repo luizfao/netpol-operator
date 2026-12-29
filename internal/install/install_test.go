@@ -2,6 +2,8 @@ package install
 
 import (
 	"context"
+	"errors"
+	"fmt"
 	"net/netip"
 	"os"
 	"slices"
@@ -22,11 +24,14 @@ import (
 	"k8s.io/apimachinery/pkg/apis/meta/v1/unstructured"
 	"k8s.io/apimachinery/pkg/labels"
 	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/apimachinery/pkg/runtime/schema"
 	discoveryclient "k8s.io/client-go/discovery"
 	"k8s.io/client-go/rest"
 	"k8s.io/utils/ptr"
 	ctrl "sigs.k8s.io/controller-runtime"
 	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 	"sigs.k8s.io/controller-runtime/pkg/envtest"
 	"sigs.k8s.io/yaml"
 
@@ -539,4 +544,64 @@ func testLimits(ctx context.Context, t *testing.T, installer client.Client) {
 			Template: corev1.PodTemplateSpec{ObjectMeta: metav1.ObjectMeta{Labels: map[string]string{"a": "b"}},
 				Spec: corev1.PodSpec{Containers: []corev1.Container{{Name: "x", Image: "x"}}}}}}))
 	forbidden("apagar o volume", installer.Delete(ctx, &corev1.PersistentVolumeClaim{ObjectMeta: metav1.ObjectMeta{Namespace: manifestNamespace, Name: pvcName}}))
+}
+
+// O instalador avisa antes de criar um operador que ficaria esperando um volume impossível, e só
+// aumenta o volume que já existe.
+func TestStorage(t *testing.T) {
+	ctx := context.Background()
+	class := func(name, isDefault string) *storagev1.StorageClass {
+		return &storagev1.StorageClass{ObjectMeta: metav1.ObjectMeta{Name: name,
+			Annotations: map[string]string{"storageclass.kubernetes.io/is-default-class": isDefault}}, Provisioner: "x"}
+	}
+	volume := func(size string) *corev1.PersistentVolumeClaim {
+		return &corev1.PersistentVolumeClaim{TypeMeta: metav1.TypeMeta{APIVersion: "v1", Kind: "PersistentVolumeClaim"},
+			ObjectMeta: metav1.ObjectMeta{Namespace: "operador", Name: pvcName}, Spec: corev1.PersistentVolumeClaimSpec{
+				Resources: corev1.VolumeResourceRequirements{Requests: corev1.ResourceList{corev1.ResourceStorage: resource.MustParse(size)}}}}
+	}
+	reconciler := func(funcs interceptor.Funcs, objs ...client.Object) *Reconciler {
+		c := fake.NewClientBuilder().WithObjects(objs...).WithInterceptorFuncs(funcs).Build()
+		return &Reconciler{Client: c, Live: c, Namespace: "operador"}
+	}
+	reason := func(err error) string {
+		var p *problem
+		if errors.As(err, &p) {
+			return p.reason
+		}
+		return fmt.Sprint(err)
+	}
+	for _, tc := range []struct {
+		name, class, want string
+		objs              []client.Object
+	}{
+		{"classe pedida", "rapida", "<nil>", []client.Object{class("rapida", "false")}},
+		{"classe que não existe", "outra", "StorageClassNotFound", []client.Object{class("rapida", "true")}},
+		{"classe padrão", "", "<nil>", []client.Object{class("rapida", "true")}},
+		{"sem classe padrão", "", "NoDefaultStorageClass", []client.Object{class("rapida", "false")}},
+		{"o volume já existe", "outra", "<nil>", []client.Object{volume("1Gi")}},
+	} {
+		if got := reason(reconciler(interceptor.Funcs{}, tc.objs...).checkStorage(ctx, tc.class)); got != tc.want {
+			t.Errorf("%s: %s", tc.name, got)
+		}
+	}
+
+	r := reconciler(interceptor.Funcs{})
+	for _, step := range [][2]string{{"2Gi", "2Gi"}, {"1Gi", "2Gi"}, {"3Gi", "3Gi"}} {
+		raw, err := runtime.DefaultUnstructuredConverter.ToUnstructured(volume(step[0]))
+		must(t, err)
+		must(t, r.ensureVolume(ctx, &unstructured.Unstructured{Object: raw}))
+		var have corev1.PersistentVolumeClaim
+		must(t, r.Live.Get(ctx, client.ObjectKey{Namespace: "operador", Name: pvcName}, &have))
+		if got := have.Spec.Resources.Requests[corev1.ResourceStorage]; got.String() != step[1] {
+			t.Errorf("pediu %s e ficou com %s", step[0], got.String())
+		}
+	}
+	r = reconciler(interceptor.Funcs{Patch: func(context.Context, client.WithWatch, client.Object, client.Patch, ...client.PatchOption) error {
+		return apierrors.NewForbidden(schema.GroupResource{Resource: "persistentvolumeclaims"}, pvcName, errors.New("a classe não aumenta volumes"))
+	}}, volume("1Gi"))
+	raw, err := runtime.DefaultUnstructuredConverter.ToUnstructured(volume("5Gi"))
+	must(t, err)
+	if got := reason(r.ensureVolume(ctx, &unstructured.Unstructured{Object: raw})); got != "StorageResizeRefused" {
+		t.Errorf("volume que não aumenta: %s", got)
+	}
 }

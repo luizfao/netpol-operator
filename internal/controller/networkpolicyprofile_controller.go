@@ -209,15 +209,20 @@ func (r *NetworkPolicyProfileReconciler) Reconcile(ctx context.Context, req ctrl
 	if err := errors.Join(errs...); err != nil {
 		return ctrl.Result{}, err
 	}
-	for _, s := range statuses {
-		if s.State == v1alpha1.StateConflict || s.State == v1alpha1.StateError {
-			return ctrl.Result{RequeueAfter: refusedRetry}, nil
-		}
+	return ctrl.Result{RequeueAfter: nextCheck(&p, statuses)}, nil
+}
+
+// nextCheck é quando conferir de novo o que não é observado; zero dispensa.
+func nextCheck(p *v1alpha1.NetworkPolicyProfile, statuses []v1alpha1.NamespaceStatus) time.Duration {
+	switch {
+	case slices.ContainsFunc(statuses, func(s v1alpha1.NamespaceStatus) bool {
+		return s.State == v1alpha1.StateConflict || s.State == v1alpha1.StateError
+	}):
+		return refusedRetry
+	case profile.NeedsCluster(p):
+		return clusterRefresh
 	}
-	if profile.NeedsCluster(&p) {
-		return ctrl.Result{RequeueAfter: clusterRefresh}, nil
-	}
-	return ctrl.Result{}, nil
+	return 0
 }
 
 // ownedPolicies devolve as policies que pertencem ao perfil, por namespace.

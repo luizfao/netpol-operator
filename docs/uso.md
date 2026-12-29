@@ -163,7 +163,7 @@ oc get npp NOME -o jsonpath='{range .status.namespaces[*]}{.name}{"\t"}{.state}{
 | `Blocked` | Namespace de sistema não liberado | Veja [Namespaces de sistema](#namespaces-de-sistema) |
 | `NotFound` | O perfil cita um namespace que não existe | Corrija o nome, ou crie o namespace |
 | `Conflict` | Já existe uma policy com o mesmo nome, criada por outra pessoa | Renomeie uma das duas. O operador tenta de novo a cada 5 minutos. |
-| `Error` | Uma policy é inválida ou a descoberta de IPs falhou | Leia a mensagem. As policies que já existiam continuam como estavam. |
+| `Error` | Uma policy é inválida, a descoberta de IPs falhou ou a cota de NetworkPolicies do namespace não comporta o perfil | Leia a mensagem. As policies que já existiam continuam como estavam. O operador tenta de novo a cada 5 minutos. |
 
 **O namespace está anotado e não aparece no status.** O perfil não tem `spec.annotation`, ou o valor da anotação é diferente do nome dele.
 

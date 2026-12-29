@@ -3,6 +3,8 @@ package nettest
 import (
 	"net"
 	"net/netip"
+	"os"
+	"path/filepath"
 	"testing"
 
 	corev1 "k8s.io/api/core/v1"
@@ -102,5 +104,24 @@ func TestProbe(t *testing.T) {
 	defer func() { _ = ln.Close() }()
 	if got := Probe([]string{"TCP/" + ln.Addr().String(), "TCP/" + closed.Addr().String()}); got != "CR" {
 		t.Fatalf("Probe = %q", got)
+	}
+}
+
+// O pod de teste grava um caractere por destino, na ordem pedida.
+func TestMainWritesResult(t *testing.T) {
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() { _ = ln.Close() }()
+	out := filepath.Join(t.TempDir(), "resultado")
+	if err := Main([]string{"--targets", "TCP/" + ln.Addr().String(), "--out", out}); err != nil {
+		t.Fatal(err)
+	}
+	if raw, err := os.ReadFile(out); err != nil || string(raw) != "C" {
+		t.Fatalf("resultado: %q %v", raw, err)
+	}
+	if err := Main([]string{"--opcao-que-nao-existe"}); err == nil {
+		t.Error("aceitou uma opção desconhecida")
 	}
 }
