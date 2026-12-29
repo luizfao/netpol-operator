@@ -112,7 +112,7 @@ function viewCollection(openProfile, ns) {
       check('', { 'aria-label': `Liberar ${r.local.name} e ${r.peer.name}, porta ${r.port}`, checked: isChosen(r), disabled: !!r.problem, onchange: (e) => { chosen.set(r.id, e.target.checked); updateCount(); } }),
       r.direction === 'ingress' ? 'Entrada' : 'Saída', workload(r.local), peer(r),
       ips(r), `${r.port}/${r.protocol}`, r.names?.join(', ') || h('span', { class: 'app-subtle' }, '—'),
-      r.problem ? [label('warning', 'Não exportável'), subtle(r.problem)] : r.answered || r.protocol !== 'TCP' ? label('success', 'Em uso') : label('warning', 'Sem resposta', 'O destino recusou ou algo bloqueou a conexão. Marque só se ela for legítima.'),
+      r.problem ? [label('warning', 'Não exportável'), subtle(r.problem)] : r.guess ? label('warning', 'Sentido incerto', 'A conexão já estava aberta quando a coleta começou, e não se sabe quem a iniciou. Uma conexão nova esclarece.') : r.answered || r.protocol !== 'TCP' ? label('success', 'Em uso') : label('warning', 'Sem resposta', 'O destino recusou ou algo bloqueou a conexão. Marque só se ela for legítima.'),
       when(r.lastSeen),
     ],
     empty: 'Nenhuma conexão registrada até agora.',
@@ -128,6 +128,7 @@ function viewCollection(openProfile, ns) {
       menu('Mais ações', [{ text: 'Recomeçar do zero', danger: true, onclick: () => start(ns, { reset: true }) }, { text: 'Apagar coleta', danger: true, onclick: () => confirmDelete(ns) }]));
     top.replaceChildren(...[
       on && sourceAlert(lastFlow, true), memoryAlert(),
+      current.rows.some((r) => r.guess) && alert('info', 'Há conexões de sentido incerto', 'Elas já estavam abertas quando a coleta começou e vêm desmarcadas. Continue a coleta e espere conexões novas, ou reinicie os pods.'),
       current.truncated && alert('warning', 'A coleta atingiu o limite', 'Há conexões ou nomes demais, e parte do tráfego não foi registrada. As policies geradas podem bloquear algo legítimo.'),
       card('Coleta', {}, details([['Situação', status(current)], ['Início', when(current.startedAt)], [on ? 'Termina em' : 'Terminou em', when(current.stoppedAt ?? current.endsAt)], ['Iniciada por', current.startedBy]])),
     ].filter(Boolean));

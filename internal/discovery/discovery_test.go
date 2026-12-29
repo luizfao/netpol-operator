@@ -266,7 +266,10 @@ func TestOrient(t *testing.T) {
 		"meio, volta":    {Flow{Src: b, Dst: a}, true},
 		"porta alta syn": {Flow{Src: web(1000), Dst: web(45000), Syn: true}, false},
 	} {
-		cl, srv, reply := tc.f.orient()
+		cl, srv, reply, sure := tc.f.orient(func(*Endpoint) bool { return false })
+		if !sure {
+			t.Errorf("%s: o sentido deveria ser certo", name)
+		}
 		if reply != tc.reply {
 			t.Errorf("%s: resposta=%v", name, reply)
 		}

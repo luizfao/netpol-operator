@@ -145,7 +145,7 @@ func contains(have, want map[string]string) bool {
 
 func (c *Collection) classify(r *Row, f *cluster.Facts) {
 	// Em UDP a falta de resposta é normal; em TCP, a conexão não chegou a existir.
-	r.Suggested = r.Answered || r.Protocol != corev1.ProtocolTCP
+	r.Suggested = (r.Answered || r.Protocol != corev1.ProtocolTCP) && r.Guess == nil
 	defer func() { r.Suggested = r.Suggested && r.Problem == "" }()
 
 	if local := c.Targets[r.Local.key()]; local == nil {
@@ -235,8 +235,16 @@ func within(ip string, cidrs []string) bool {
 // O perfil sai em simulação, e notes traz o que merece revisão.
 func (c *Collection) Profile(facts *cluster.Facts, ids []string) (p *v1alpha1.NetworkPolicyProfile, notes []string, err error) {
 	rows := map[string]Row{}
+	unsure := 0
 	for _, r := range c.View(facts).Rows {
 		rows[r.ID] = r
+		if r.Guess != nil {
+			unsure++
+		}
+	}
+	if unsure > 0 {
+		notes = append(notes, fmt.Sprintf("Não se sabe quem iniciou %d das conexões, que já estavam abertas quando a coleta "+
+			"começou. Elas vêm desmarcadas. Para esclarecer, continue a coleta e espere conexões novas, ou reinicie os pods.", unsure))
 	}
 	groups := map[string]*v1alpha1.PolicyTemplate{}
 	names := map[string]Workload{}

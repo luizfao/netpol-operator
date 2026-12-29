@@ -134,6 +134,7 @@ A coleta fica guardada até alguém apagá-la. Se o namespace for excluído e re
 ## Gerar as policies
 
 1. Confira as conexões marcadas. As que ficaram **sem resposta** vêm desmarcadas: o destino recusou, ou algo já as bloqueava.
+   As de **sentido incerto** também vêm desmarcadas: já estavam abertas quando a coleta começou, e não se sabe quem as iniciou. Continue a coleta e espere conexões novas, ou reinicie os pods.
 2. Clique em **Gerar policies** e leia os avisos.
 3. **Abrir como perfil** leva o resultado ao editor. O perfil começa em simulação. Quem não edita perfis copia o YAML e aplica com `oc`.
 4. Salve, confira o status e mude o modo para **Aplicar**.

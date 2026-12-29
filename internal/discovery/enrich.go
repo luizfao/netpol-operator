@@ -80,6 +80,7 @@ func (m *Manager) Start(ctx context.Context) error {
 	go every(lookupEvery, m.lookupTargets)
 	go every(namesCheck, m.resolveNames)
 	go every(lookupEvery, m.refreshFacts)
+	go every(lookupEvery, m.refreshServers)
 	every(saveEvery, func(context.Context) error { return m.expireAndSave() })
 	return m.expireAndSave()
 }

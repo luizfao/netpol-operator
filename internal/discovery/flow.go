@@ -41,23 +41,38 @@ const (
 )
 
 // orient diz quem é o cliente e quem é o servidor. reply é verdadeiro quando o fluxo foi do
-// servidor para o cliente, o que prova que a conexão foi aceita.
-func (f *Flow) orient() (cl, srv *Endpoint, reply bool) {
+// servidor para o cliente, o que prova que a conexão foi aceita. sure é falso quando o sentido é só
+// um palpite. serves diz se há prova de que a ponta é um servidor.
+func (f *Flow) orient(serves func(*Endpoint) bool) (cl, srv *Endpoint, reply, sure bool) {
 	switch {
 	case f.Syn && !f.SynAck:
-		return &f.Src, &f.Dst, false
+		return &f.Src, &f.Dst, false, true
 	case f.SynAck && !f.Syn:
-		return &f.Dst, &f.Src, true
+		return &f.Dst, &f.Src, true, true
 	case f.Dst.Kind == kindService && f.Src.Kind != kindService:
-		return &f.Src, &f.Dst, false
+		return &f.Src, &f.Dst, false, true
 	case f.Src.Kind == kindService && f.Dst.Kind != kindService:
-		return &f.Dst, &f.Src, true
+		return &f.Dst, &f.Src, true, true
 	}
-	// Sem o início da conexão (ou em UDP), vale a porta: a do cliente é sorteada no alto da faixa.
+	// Sem o início da conexão (ou em UDP), vale o que se sabe das pontas e, por último, as portas.
+	if src, dst := serves(&f.Src), serves(&f.Dst); src != dst {
+		if src {
+			return &f.Dst, &f.Src, true, true
+		}
+		return &f.Src, &f.Dst, false, true
+	}
 	if f.Src.Port < f.Dst.Port {
-		return &f.Dst, &f.Src, true
+		return &f.Dst, &f.Src, true, clearPorts(f.Src.Port, f.Dst.Port)
 	}
-	return &f.Src, &f.Dst, false
+	return &f.Src, &f.Dst, false, clearPorts(f.Dst.Port, f.Src.Port)
+}
+
+// clearPorts diz se as portas bastam para saber quem é o servidor. O Linux sorteia a do cliente entre
+// 32768 e 60999, e abaixo de 1024 ficam os serviços. Com as duas na mesma faixa, não dá para
+// saber: um servidor gRPC na 50051 fala com clientes na 47786.
+func clearPorts(server, client int32) bool {
+	const reserved, ephemeral = 1024, 32768
+	return server < reserved && client >= reserved || server < ephemeral && client >= ephemeral
 }
 
 // workload identifica quem está na ponta de um jeito que sobrevive à troca de pods.

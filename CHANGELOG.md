@@ -2,6 +2,13 @@
 
 O projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). Antes da 1.0, uma versão nova pode mudar campos do perfil; quando isso acontecer, estará descrito aqui.
 
+## 0.6.2
+
+### Descoberta de tráfego
+
+- Uma conexão que já estava aberta quando a coleta começou é orientada pelos Services e pelas portas que aceitaram conexões. Sem essa informação, ela aparece como **sentido incerto**, desmarcada, até uma conexão nova esclarecer.
+- Refaça as coletas da 0.6.1 com **Recomeçar do zero**: as conexões já gravadas não são corrigidas.
+
 ## 0.6.1
 
 Revisão de todo o código, com mais testes. Atualize antes de fazer novas coletas de tráfego.

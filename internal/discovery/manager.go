@@ -87,6 +87,8 @@ type Connection struct {
 	LastSeen  time.Time `json:"lastSeen"`
 	// Answered: o servidor respondeu. Uma conexão TCP sem resposta foi recusada ou bloqueada.
 	Answered bool `json:"answered"`
+	// Guess existe enquanto não há prova de quem é o servidor.
+	Guess *Guess `json:"guess,omitempty"`
 }
 
 func (c *Connection) id() string {
@@ -150,6 +152,10 @@ type Manager struct {
 	facts    *cluster.Facts
 	factsAt  time.Time
 	lastFlow time.Time
+	// accepted e endpoints são as portas que se sabe serem de servidores (servers.go).
+	accepted    map[string]bool
+	endpoints   map[string]bool
+	endpointsAt time.Time
 }
 
 func (m *Manager) clock() time.Time {
@@ -264,15 +270,19 @@ func (m *Manager) Ingest(flows []Flow) {
 			// A resposta vai do servidor de DNS para quem perguntou.
 			m.addName(f.Dst.Namespace, f.DNSName, now)
 		}
-		cl, srv, reply := f.orient()
+		cl, srv, reply, sure := f.orient(func(e *Endpoint) bool { return m.serves(e.workload(), e.addr(), f.Protocol) })
 		if srv.Port <= 0 {
 			continue
 		}
-		if c := m.active(cl, now); c != nil {
-			m.record(c, Egress, cl, srv, srv.Port, f.Protocol, reply, now)
+		from, to := m.active(cl, now), m.active(srv, now)
+		if f.SynAck && !f.Syn && (from != nil || to != nil) {
+			m.learn(cl, srv, f.Protocol)
 		}
-		if c := m.active(srv, now); c != nil {
-			m.record(c, Ingress, srv, cl, srv.Port, f.Protocol, reply, now)
+		if from != nil {
+			m.record(from, Egress, cl, srv, f.Protocol, reply, sure, now)
+		}
+		if to != nil {
+			m.record(to, Ingress, srv, cl, f.Protocol, reply, sure, now)
 		}
 	}
 }
@@ -317,16 +327,19 @@ func (m *Manager) addName(ns, name string, now time.Time) {
 	c.Names[name] = now
 }
 
-func (m *Manager) record(c *Collection, dir Direction, local, peer *Endpoint, port int32, proto corev1.Protocol,
-	reply bool, now time.Time) {
+func (m *Manager) record(c *Collection, dir Direction, local, peer *Endpoint, proto corev1.Protocol,
+	reply, sure bool, now time.Time) {
+	port := local.Port // a do servidor
+	if dir == Egress {
+		port = peer.Port
+	}
 	conn := &Connection{Direction: dir, Local: local.workload(), Peer: peer.workload(), Protocol: proto, Port: port,
 		FirstSeen: now}
-	switch {
-	case peer.Kind == kindNode && dir == Ingress:
-		// Sondas do kubelet chegam de todos os nós; uma linha basta.
-		conn.Peer = Workload{Kind: kindNode, Name: "nós do cluster"}
-	case peer.Kind == kindNode, peer.Kind == "":
-		conn.Peer = Workload{Kind: peer.Kind, Name: peer.IP.String()}
+	if conn.Peer.byIP() {
+		conn.Peer = peerByIP(peer.Kind, dir, peer.IP)
+	}
+	if !sure {
+		conn.Guess = &Guess{}
 	}
 	id := conn.id()
 	if have := c.Connections[id]; have != nil {
@@ -342,9 +355,12 @@ func (m *Manager) record(c *Collection, dir Direction, local, peer *Endpoint, po
 		c.Connections[id] = conn
 	}
 	if peer.IP.IsValid() {
-		ip := peer.IP.String()
-		conn.IPs, _ = addCapped(conn.IPs, ip, maxIPs)
-		conn.MoreIPs = conn.MoreIPs || !slices.Contains(conn.IPs, ip)
+		conn.addIP(peer.IP.String())
+	}
+	if sure {
+		conn.Guess = nil
+	} else if conn.Guess != nil {
+		conn.Guess = &Guess{Local: local.addr(), Peer: peer.addr(), Forward: conn.Guess.Forward || !reply}
 	}
 	conn.Flows++
 	conn.LastSeen = now
