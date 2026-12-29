@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"net/http"
@@ -46,6 +47,9 @@ func (s *Server) traffic(action string, fn func(*http.Request, *authnv1.UserInfo
 		if !ok { // s.api registra as recusas
 			return nil, &httpError{http.StatusForbidden, "seu usuário não gerencia as NetworkPolicies de " + ns}
 		}
+		if err := s.discardOldTraffic(r.Context(), ns); err != nil {
+			return nil, err
+		}
 		res, note, err := fn(r, u, ns)
 		switch {
 		case errors.Is(err, discovery.ErrNotFound):
@@ -63,6 +67,22 @@ func (s *Server) traffic(action string, fn func(*http.Request, *authnv1.UserInfo
 		}
 		return res, err
 	})
+}
+
+// discardOldTraffic apaga a coleta de um namespace excluído quando outro com o mesmo nome existe.
+func (s *Server) discardOldTraffic(ctx context.Context, name string) error {
+	var ns corev1.Namespace
+	if err := s.Client.Get(ctx, client.ObjectKey{Name: name}, &ns); err != nil {
+		return client.IgnoreNotFound(err)
+	}
+	found, err := s.Traffic.Discard(name, ns.CreationTimestamp.Time)
+	if err != nil || !found || s.Audit == nil {
+		return err
+	}
+	s.Audit.Record(ctx, audit.Event{Source: audit.SourceOperator, Action: "discovery.delete", Result: audit.ResultSuccess,
+		Actor: audit.Actor{User: "netpol-operator"}, Object: audit.Object{Kind: "Namespace", Name: name},
+		Message: "a coleta era de um namespace excluído, que tinha o mesmo nome"})
+	return nil
 }
 
 // managesNetwork repete a regra da trava de NetworkPolicies: quem edita perfis ou recebeu
@@ -111,6 +131,9 @@ func (s *Server) listTraffic(r *http.Request, u *authnv1.UserInfo) (any, error) 
 	allowed := map[string]bool{}
 	for _, n := range list {
 		allowed[n.Name] = true
+		if err := s.discardOldTraffic(r.Context(), n.Name); err != nil {
+			return nil, err
+		}
 		namespaces = append(namespaces, Namespace{Name: n.Name, System: profile.IsSystem(n.Name, s.OperatorNamespace)})
 	}
 	for _, c := range s.Traffic.List() {
@@ -132,6 +155,7 @@ func (s *Server) lastFlow() *time.Time {
 // getTraffic devolve "view" só se algo mudou desde a revisão que a tela já tem.
 func (s *Server) getTraffic(r *http.Request, _ *authnv1.UserInfo, ns string) (any, string, error) {
 	have, _ := strconv.ParseInt(r.URL.Query().Get("rev"), 10, 64)
+	facts := s.Traffic.Facts(r.Context()) // antes da cópia, porque pode mudar a revisão
 	c, rev, err := s.Traffic.Snapshot(ns, have)
 	if err != nil {
 		return nil, "", err
@@ -139,7 +163,7 @@ func (s *Server) getTraffic(r *http.Request, _ *authnv1.UserInfo, ns string) (an
 	// A revisão vai como texto: não cabe com exatidão em um número do JavaScript.
 	out := map[string]any{"rev": strconv.FormatInt(rev, 10), "lastFlow": s.lastFlow()}
 	if c != nil {
-		out["view"] = c.View(s.Traffic.Facts())
+		out["view"] = c.View(facts)
 	}
 	return out, "", nil
 }

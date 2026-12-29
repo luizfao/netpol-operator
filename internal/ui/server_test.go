@@ -72,7 +72,7 @@ func newServer(t *testing.T) (*Server, func(user string, groups ...string) clien
 		if user != "" {
 			c.Impersonate = rest.ImpersonationConfig{UserName: user, Groups: groups}
 		}
-		cl, err := client.New(c, client.Options{Scheme: scheme})
+		cl, err := client.NewWithWatch(c, client.Options{Scheme: scheme})
 		if err != nil {
 			t.Fatal(err)
 		}

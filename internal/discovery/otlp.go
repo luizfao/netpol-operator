@@ -138,6 +138,19 @@ func flowsOf(data *logspb.LogsData) []Flow {
 	return out
 }
 
+// Flags de um fluxo, com os números do Network Observability. As combinadas são de um só pacote: um
+// RST_ACK sozinho é a resposta de uma porta fechada.
+const (
+	flagSyn    = 0x02
+	flagRst    = 0x04
+	flagSynAck = 0x100
+	flagRstAck = 0x400
+	flagOther  = 0x10 // qualquer outra, como ACK e PSH, só existe em uma conexão aberta
+)
+
+var tcpFlags = map[string]int64{"SYN": flagSyn, "RST": flagRst, "SYN_ACK": flagSynAck, "RST_ACK": flagRstAck,
+	"FIN": flagOther, "PSH": flagOther, "ACK": flagOther, "URG": flagOther, "FIN_ACK": flagOther}
+
 // flowOf lê os atributos no formato padrão do exportador OpenTelemetry do Network Observability.
 func flowOf(attrs []*commonpb.KeyValue) (Flow, bool) {
 	m := make(map[string]*commonpb.AnyValue, len(attrs))
@@ -166,15 +179,16 @@ func flowOf(attrs []*commonpb.KeyValue) (Flow, bool) {
 			Namespace: text("namespace.name"), OwnerKind: text("owner.kind"), OwnerName: text("owner.name")}
 	}
 	// As flags chegam como lista de nomes ou, em versões antigas, como o número original.
+	flags := number(m["tcp.flags"])
 	if list := m["tcp.flags"].GetArrayValue(); list != nil {
 		for _, v := range list.GetValues() {
-			f.Syn = f.Syn || v.GetStringValue() == "SYN"
-			f.SynAck = f.SynAck || v.GetStringValue() == "SYN_ACK"
+			flags |= tcpFlags[v.GetStringValue()]
 		}
-	} else {
-		n := number(m["tcp.flags"])
-		f.Syn, f.SynAck = n&0x02 != 0, n&0x100 != 0
 	}
+	if flags != 0 && flags&^(flagRst|flagRstAck) == 0 {
+		return f, false // só recusa ou encerra: não prova que houve conexão nem diz quem a abriu
+	}
+	f.Syn, f.SynAck = flags&flagSyn != 0, flags&flagSynAck != 0
 	if m["dns.responsecode"].GetStringValue() == "NoError" {
 		f.DNSName = m["dns.name"].GetStringValue()
 	}

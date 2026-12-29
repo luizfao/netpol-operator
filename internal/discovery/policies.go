@@ -68,13 +68,6 @@ type View struct {
 	UnmatchedNames []string `json:"unmatchedNames"`
 }
 
-// Facts devolve os últimos dados do cluster, ou nil se ainda não foram lidos.
-func (m *Manager) Facts() *cluster.Facts {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.facts
-}
-
 // View classifica as conexões. facts pode ser nil: sem ele, a classificação é parcial.
 func (c *Collection) View(facts *cluster.Facts) *View {
 	if facts == nil {
@@ -110,6 +103,9 @@ func (c *Collection) View(facts *cluster.Facts) *View {
 				if d.Direction == r.Direction && d.Local == r.Local && d.Peer.Namespace == r.Peer.Namespace &&
 					d.Protocol == r.Protocol && d.port == r.port && contains(c.labels(d.Peer), c.labels(r.Peer)) {
 					d.Service, covered = r.Peer.Name, true
+					// A resposta pode ter sido vista só em uma das duas.
+					d.Answered = d.Answered || r.Answered
+					d.Suggested = d.Problem == "" && (d.Suggested || r.Suggested)
 				}
 			}
 		}
@@ -191,6 +187,11 @@ func (c *Collection) classify(r *Row, f *cluster.Facts) {
 		}
 		if target.HostNetwork {
 			r.Class, r.addrs = ClassNode, r.IPs
+			if r.MoreIPs { // a coleta não guardou todos; um DaemonSet usa os IPs dos nós
+				for _, n := range f.Nodes {
+					r.addrs = append(slices.Clone(r.addrs), n.IPs...)
+				}
+			}
 		} else if len(r.addrs) > 0 {
 			r.Class = ClassNode // Service sem pods selecionáveis: endpoints nos nós ou fora do cluster
 		} else if len(target.Labels) == 0 {
@@ -258,6 +259,10 @@ func (c *Collection) Profile(facts *cluster.Facts, ids []string) (p *v1alpha1.Ne
 			notes = append(notes, fmt.Sprintf("%s acessa o Service %s/%s, que não aponta para pods selecionáveis. Serão "+
 				"liberados os IPs dos endpoints dele, definidos por quem administra esse namespace: %s.",
 				r.Local.Name, r.Peer.Namespace, r.Peer.Name, strings.Join(r.addrs, ", ")))
+		}
+		if r.Class == ClassNode && r.Direction == Egress && r.MoreIPs {
+			notes = append(notes, fmt.Sprintf("%s acessa %s, na rede dos nós, em mais de %d IPs. Serão liberados os IPs de "+
+				"todos os nós de hoje, na porta %d: ao incluir um nó, atualize o perfil.", r.Local.Name, r.Peer.Name, maxIPs, r.port))
 		}
 		if r.Class == ClassExternal && r.Direction == Egress && len(r.Names) == 0 {
 			nameless[r.Local.Name] = append(nameless[r.Local.Name], r.Peer.Name)

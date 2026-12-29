@@ -5,6 +5,7 @@ import (
 	"context"
 	"fmt"
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"time"
@@ -29,9 +30,12 @@ const (
 	namesCheck  = 5 * time.Second
 	namesEvery  = time.Minute
 	factsEvery  = 5 * time.Minute
+	// targetsEvery é a idade máxima dos labels de um workload que continua em uso: uma coleta pode
+	// durar 30 dias, e uma atualização da aplicação pode trocá-los no meio.
+	targetsEvery = 5 * time.Minute
 )
 
-// lookup é um workload cujos labels ainda não são conhecidos e um objeto que o representa.
+// lookup é um workload cujos labels não são conhecidos ou precisam ser relidos e um objeto que o representa.
 type lookup struct {
 	collection string
 	workload   Workload
@@ -41,7 +45,7 @@ type lookup struct {
 // want pede os labels de um workload. Pods somem rápido, então a leitura é feita durante a
 // coleta, e não na exportação.
 func (m *Manager) want(c *Collection, w Workload, e *Endpoint) {
-	if (e.Kind != kindPod && e.Kind != kindService) || c.fresh[w.key()] || len(m.pending) >= maxPending {
+	if (e.Kind != kindPod && e.Kind != kindService) || m.clock().Before(c.read[w.key()].Add(targetsEvery)) || len(m.pending) >= maxPending {
 		return
 	}
 	if m.pending == nil {
@@ -107,8 +111,24 @@ func (m *Manager) refreshFacts(ctx context.Context) error {
 	}
 	m.mu.Lock()
 	defer m.mu.Unlock()
-	m.facts = f
+	if !reflect.DeepEqual(m.facts, f) {
+		m.facts = f
+		for _, c := range m.items { // a classificação das conexões pode ter mudado
+			c.revision++
+		}
+	}
 	return nil
+}
+
+// Facts devolve os dados do cluster, lidos de novo quando estão velhos: sem coleta ativa, ninguém
+// mais os atualiza. É nil enquanto nenhuma leitura funcionou.
+func (m *Manager) Facts(ctx context.Context) *cluster.Facts {
+	if err := m.refreshFacts(ctx); err != nil && ctx.Err() == nil {
+		logf.FromContext(ctx).WithName("discovery").Error(err, "falha ao descobrir os IPs do cluster")
+	}
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	return m.facts
 }
 
 func (m *Manager) expireAndSave() error {
@@ -155,12 +175,15 @@ func (m *Manager) lookupTargets(ctx context.Context) error {
 		}
 		m.mu.Lock()
 		if c := m.items[l.collection]; c != nil {
-			c.Targets[l.workload.key()] = t
-			if c.fresh == nil {
-				c.fresh = map[string]bool{}
+			key := l.workload.key()
+			if !reflect.DeepEqual(c.Targets[key], t) {
+				c.Targets[key] = t
+				c.revision++
 			}
-			c.fresh[l.workload.key()] = true
-			c.revision++
+			if c.read == nil {
+				c.read = map[string]time.Time{}
+			}
+			c.read[key] = m.clock()
 		}
 		m.mu.Unlock()
 	}
