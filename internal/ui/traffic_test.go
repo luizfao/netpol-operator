@@ -7,10 +7,13 @@ import (
 	"net/netip"
 	"strings"
 	"testing"
+	"time"
 
 	corev1 "k8s.io/api/core/v1"
 	rbacv1 "k8s.io/api/rbac/v1"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/interceptor"
 
 	"github.com/luizfao/netpol-operator/internal/audit"
 	"github.com/luizfao/netpol-operator/internal/discovery"
@@ -39,7 +42,7 @@ func TestTrafficPermissions(t *testing.T) {
 		t.Errorf("descoberta desligada: %d", code)
 	}
 
-	d := &discovery.Manager{Pods: c, Reader: c}
+	d := &discovery.Manager{Pods: c, Reader: c, Discover: s.Discover}
 	s.Traffic = d
 	srv := httptest.NewServer(s.Handler())
 	defer srv.Close()
@@ -99,9 +102,35 @@ func TestTrafficPermissions(t *testing.T) {
 	if _, body = call(t, srv, "user-token", "GET", "discovery/loja?rev="+res.Rev, ""); strings.Contains(body, `"view"`) {
 		t.Errorf("reenviou a coleta sem mudança: %s", body)
 	}
+	testRecreatedNamespace(t, s, srv)
+
 	// O YAML não pode levar os labels do operador, que o apagaria por não reconhecer o perfil.
 	code, body := call(t, srv, "user-token", "POST", "discovery/loja/export", `{"ids":[]}`)
 	if code != 200 || !strings.Contains(body, "namespace: loja") || strings.Contains(body, "managed-by") {
 		t.Errorf("exportação: %d %s", code, body)
+	}
+}
+
+// Quem recebe um namespace não vê o tráfego do anterior, que tinha o mesmo nome.
+func testRecreatedNamespace(t *testing.T, s *Server, srv *httptest.Server) {
+	t.Helper()
+	real := s.Client
+	defer func() { s.Client = real }()
+	must(t, s.Traffic.Begin("financeiro", "ana", time.Hour, false))
+	s.Client = interceptor.NewClient(real.(client.WithWatch), interceptor.Funcs{
+		Get: func(ctx context.Context, c client.WithWatch, key client.ObjectKey, obj client.Object, opts ...client.GetOption) error {
+			err := c.Get(ctx, key, obj, opts...)
+			if ns, ok := obj.(*corev1.Namespace); ok && key.Name == "financeiro" {
+				ns.CreationTimestamp = metav1.NewTime(time.Now().Add(time.Hour))
+			}
+			return err
+		}})
+	if code, body := call(t, srv, "admin-token", "GET", "discovery/financeiro", ""); code != 404 {
+		t.Errorf("mostrou a coleta do namespace anterior: %d %s", code, body)
+	}
+	events, err := s.Audit.Query(audit.Filter{Action: "discovery.delete", Namespace: "financeiro"}, 10)
+	must(t, err)
+	if len(events) != 1 || events[0].Source != audit.SourceOperator {
+		t.Errorf("o descarte não foi auditado: %+v", events)
 	}
 }

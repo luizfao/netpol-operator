@@ -113,6 +113,7 @@ Se for instalar de novo, considere que:
 | O operador não aparece na tela | `oc -n openshift-marketplace get pods`. Com `ImagePullBackOff`, a imagem do catálogo está privada ou o cluster não alcança o `ghcr.io`. |
 | A instalação para em `ImagePullBackOff` ou falha ao abrir o pacote | O pacote `netpol-operator-bundle` ou a imagem `netpol-operator` está privada |
 | `NoDefaultStorageClass` | Preencha a StorageClass ou desligue o volume |
+| `SharedNamespace` | O namespace tem outra aplicação, que ficaria sem rede: o operador isola todos os pods do namespace dele. Reinstale-o em um namespace próprio, como `netpol-operator-system`. |
 | `OVNKubernetesMissing` | O cluster não usa OVN-Kubernetes. Desligue o painel de efetividade. |
 | `TrafficSource` em `False` | Falta instalar o [Network Observability](https://docs.redhat.com/pt-br/documentation/openshift_container_platform/4.22/html/network_observability/installing-network-observability-operators) |
 | A descoberta não mostra dados, ou mostra menos do que deveria | Os [passos do `FlowCollector`](descoberta.md#instalar): envio, `additionalNamespaces` e filtro |

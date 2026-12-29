@@ -78,6 +78,8 @@ type Connection struct {
 	Port      int32           `json:"port"`
 	// IPs do outro lado; só os primeiros, quando são muitos.
 	IPs []string `json:"ips"`
+	// MoreIPs diz que houve outros IPs além destes.
+	MoreIPs bool `json:"moreIPs,omitempty"`
 	// Names são os nomes DNS consultados pelo namespace que resolvem para esses IPs.
 	Names     []string  `json:"names,omitempty"`
 	Flows     int64     `json:"flows"`
@@ -120,8 +122,8 @@ type Collection struct {
 
 	revision int64
 	saved    int64
-	// fresh marca os alvos já lidos desde o início: os guardados de antes podem ter mudado.
-	fresh map[string]bool
+	// read é quando cada alvo foi lido. Não vai para o disco: os guardados de antes podem ter mudado.
+	read map[string]time.Time
 }
 
 // Resolver é a parte de net.Resolver usada aqui.
@@ -195,7 +197,7 @@ func (m *Manager) Begin(ns, user string, d time.Duration, reset bool) error {
 		m.items[ns] = c
 	}
 	c.Active, c.StartedAt, c.StartedBy, c.EndsAt, c.StoppedAt = true, now, user, now.Add(d), time.Time{}
-	c.fresh = nil
+	c.read = nil
 	c.revision++
 	return m.save(c)
 }
@@ -226,6 +228,10 @@ func (m *Manager) Delete(ns string) error {
 	if m.items[ns] == nil {
 		return ErrNotFound
 	}
+	return m.remove(ns)
+}
+
+func (m *Manager) remove(ns string) error {
 	if m.Dir != "" {
 		if err := os.Remove(m.file(ns)); err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
@@ -233,6 +239,17 @@ func (m *Manager) Delete(ns string) error {
 	}
 	delete(m.items, ns)
 	return nil
+}
+
+// Discard apaga a coleta que começou antes de created, a criação do namespace: ela é de outro, que
+// tinha o mesmo nome e talvez outros donos. Devolve se havia uma.
+func (m *Manager) Discard(ns string, created time.Time) (bool, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if c := m.items[ns]; c == nil || !c.StartedAt.Before(created) {
+		return false, nil
+	}
+	return true, m.remove(ns)
 }
 
 // Ingest recebe fluxos da fonte. Namespaces sem coleta ativa são descartados na hora.
@@ -325,7 +342,9 @@ func (m *Manager) record(c *Collection, dir Direction, local, peer *Endpoint, po
 		c.Connections[id] = conn
 	}
 	if peer.IP.IsValid() {
-		conn.IPs, _ = addCapped(conn.IPs, peer.IP.String(), maxIPs)
+		ip := peer.IP.String()
+		conn.IPs, _ = addCapped(conn.IPs, ip, maxIPs)
+		conn.MoreIPs = conn.MoreIPs || !slices.Contains(conn.IPs, ip)
 	}
 	conn.Flows++
 	conn.LastSeen = now

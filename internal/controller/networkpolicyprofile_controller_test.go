@@ -14,6 +14,7 @@ import (
 
 	corev1 "k8s.io/api/core/v1"
 	networkingv1 "k8s.io/api/networking/v1"
+	"k8s.io/apimachinery/pkg/api/resource"
 	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
 	"k8s.io/apimachinery/pkg/types"
 	"k8s.io/apimachinery/pkg/util/intstr"
@@ -268,6 +269,34 @@ var _ = Describe("NetworkPolicyProfile", func() {
 		Expect(k8sClient.Create(ctx, newProfile(denyAll))).To(Succeed())
 		Eventually(names(ns), wait, tick).Should(HaveLen(1))
 		Consistently(restored, time.Second, tick).Should(HaveLen(1))
+	})
+
+	It("não aplica só uma parte das policies quando a cota não comporta todas", func() {
+		ns := id + "-a"
+		newNamespace(ns, true)
+		quota := &corev1.ResourceQuota{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "limite"},
+			Spec: corev1.ResourceQuotaSpec{Hard: corev1.ResourceList{quotaResource: resource.MustParse("1")}}}
+		Expect(k8sClient.Create(ctx, quota)).To(Succeed())
+		quota.Status = corev1.ResourceQuotaStatus{Hard: quota.Spec.Hard, Used: corev1.ResourceList{quotaResource: resource.MustParse("0")}}
+		Expect(k8sClient.Status().Update(ctx, quota)).To(Succeed())
+		Expect(k8sClient.Create(ctx, newProfile(denyAll, allowDNS))).To(Succeed())
+		Eventually(state(ns), wait, tick).Should(Equal(v1alpha1.StateError))
+		var p v1alpha1.NetworkPolicyProfile
+		Expect(k8sClient.Get(ctx, types.NamespacedName{Name: id}, &p)).To(Succeed())
+		Expect(p.Status.Namespaces[0].Message).To(ContainSubstring("a cota limite permite 1"))
+		Consistently(names(ns), time.Second, tick).Should(BeEmpty())
+
+		By("aplicar quando a cota cresce")
+		quota.Spec.Hard[quotaResource] = resource.MustParse("2")
+		Expect(k8sClient.Update(ctx, quota)).To(Succeed())
+		quota.Status.Hard = quota.Spec.Hard
+		Expect(k8sClient.Status().Update(ctx, quota)).To(Succeed())
+		mutate(func(p *v1alpha1.NetworkPolicyProfile) { p.Spec.Description = "nova geração" })
+		Eventually(names(ns), wait, tick).Should(HaveLen(2))
+		// A que só bloqueia entra por último.
+		events, err := auditStore.Query(audit.Filter{Namespace: ns, Action: audit.ActionCreate}, 10)
+		Expect(err).NotTo(HaveOccurred())
+		Expect(events[0].Object.Name).To(Equal(id + ".default-deny"))
 	})
 
 	It("não toca em namespace de sistema sem liberação explícita", func() {

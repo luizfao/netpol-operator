@@ -39,8 +39,9 @@ import (
 )
 
 const (
-	// Um conflito só some quando alguém mexe na policy alheia, que não é observada.
-	conflictRetry = 5 * time.Minute
+	// Um conflito ou uma recusa da API só some quando alguém muda a policy alheia, a cota ou uma
+	// trava, que não são observadas.
+	refusedRetry = 5 * time.Minute
 	// DNS, VIPs e configuração de rede não são observados; os nós são.
 	clusterRefresh = 10 * time.Minute
 )
@@ -48,6 +49,8 @@ const (
 // NetworkPolicyProfileReconciler aplica cada perfil aos namespaces que ele escolhe.
 type NetworkPolicyProfileReconciler struct {
 	client.Client
+	// Reader não usa cache: as cotas só são lidas antes de criar policies.
+	Reader client.Reader
 	Scheme *runtime.Scheme
 	// OperatorNamespace é tratado como namespace de sistema.
 	OperatorNamespace string
@@ -94,6 +97,7 @@ func (r *NetworkPolicyProfileReconciler) forgetProfile(name string) {
 // +kubebuilder:rbac:groups=netpol.luizfao.github.io,resources=networkpolicyprofiles/finalizers,verbs=update
 // +kubebuilder:rbac:groups=networking.k8s.io,resources=networkpolicies,verbs=get;list;watch;create;update;delete
 // +kubebuilder:rbac:groups="",resources=namespaces,verbs=get;list;watch
+// +kubebuilder:rbac:groups="",resources=resourcequotas,verbs=list
 
 // Reconcile leva todos os namespaces do perfil ao estado desejado.
 func (r *NetworkPolicyProfileReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Result, error) {
@@ -205,15 +209,20 @@ func (r *NetworkPolicyProfileReconciler) Reconcile(ctx context.Context, req ctrl
 	if err := errors.Join(errs...); err != nil {
 		return ctrl.Result{}, err
 	}
-	for _, s := range statuses {
-		if s.State == v1alpha1.StateConflict {
-			return ctrl.Result{RequeueAfter: conflictRetry}, nil
-		}
+	return ctrl.Result{RequeueAfter: nextCheck(&p, statuses)}, nil
+}
+
+// nextCheck é quando conferir de novo o que não é observado; zero dispensa.
+func nextCheck(p *v1alpha1.NetworkPolicyProfile, statuses []v1alpha1.NamespaceStatus) time.Duration {
+	switch {
+	case slices.ContainsFunc(statuses, func(s v1alpha1.NamespaceStatus) bool {
+		return s.State == v1alpha1.StateConflict || s.State == v1alpha1.StateError
+	}):
+		return refusedRetry
+	case profile.NeedsCluster(p):
+		return clusterRefresh
 	}
-	if profile.NeedsCluster(&p) {
-		return ctrl.Result{RequeueAfter: clusterRefresh}, nil
-	}
-	return ctrl.Result{}, nil
+	return 0
 }
 
 // ownedPolicies devolve as policies que pertencem ao perfil, por namespace.
@@ -234,6 +243,8 @@ func (r *NetworkPolicyProfileReconciler) ownedPolicies(ctx context.Context, p *v
 // wasApplied diz se esta mesma versão do perfil já estava em dia no namespace. Nesse caso todos
 // os nomes dela já eram do operador, e uma policy que deixou de parecer dele foi adulterada:
 // sem isto, trocar os labels e o dono bastaria para o operador desistir de desfazer a mudança.
+// É o que resta depois de um reinício; antes dele, applied sabe mais, porque uma falha passageira
+// troca a situação do namespace no status.
 func wasApplied(p *v1alpha1.NetworkPolicyProfile, ns string) bool {
 	return p.Status.ObservedGeneration == p.Generation && slices.ContainsFunc(p.Status.Namespaces,
 		func(s v1alpha1.NamespaceStatus) bool { return s.Name == ns && s.State == v1alpha1.StateApplied })
@@ -277,7 +288,7 @@ func (r *NetworkPolicyProfileReconciler) syncNamespace(ctx context.Context, p *v
 			if err != nil {
 				return fail(err)
 			}
-			if !wasApplied(p, ns) {
+			if _, ours := r.applied[client.ObjectKeyFromObject(want)]; !ours && !wasApplied(p, ns) {
 				st.State = v1alpha1.StateConflict
 				st.Message = fmt.Sprintf("já existe a NetworkPolicy %q, que não foi criada pelo operador; nada foi alterado", want.Name)
 				return st, nil
@@ -301,6 +312,9 @@ func (r *NetworkPolicyProfileReconciler) syncNamespace(ctx context.Context, p *v
 		}
 	}
 
+	if err := r.checkQuota(ctx, ns, len(create)); err != nil {
+		return fail(err)
+	}
 	for _, np := range create {
 		if err := r.Create(ctx, np.DeepCopy(), client.DryRunAll); err != nil {
 			return fail(err)
@@ -317,6 +331,10 @@ func (r *NetworkPolicyProfileReconciler) syncNamespace(ctx context.Context, p *v
 		return st, nil
 	}
 
+	// Por último, a policy que só bloqueia: uma interrupção no meio não a deixa sem as que liberam.
+	slices.SortStableFunc(create, func(a, b *networkingv1.NetworkPolicy) int {
+		return rules(b) - rules(a)
+	})
 	for _, np := range create {
 		restored := r.restores(np)
 		err := r.Create(ctx, np)
@@ -348,6 +366,37 @@ func (r *NetworkPolicyProfileReconciler) syncNamespace(ctx context.Context, p *v
 	}
 	st.State = v1alpha1.StateApplied
 	return st, nil
+}
+
+// rules é 1 se a policy libera algo e 0 se só bloqueia.
+func rules(np *networkingv1.NetworkPolicy) int {
+	return min(1, len(np.Spec.Ingress)+len(np.Spec.Egress))
+}
+
+const quotaResource = "count/networkpolicies.networking.k8s.io"
+
+// checkQuota confere se n policies novas cabem nas cotas do namespace. O dry-run não ajuda aqui: ele
+// valida uma de cada vez, sem somar, e o namespace ficaria com só uma parte das policies.
+func (r *NetworkPolicyProfileReconciler) checkQuota(ctx context.Context, ns string, n int) error {
+	if n == 0 {
+		return nil
+	}
+	var list corev1.ResourceQuotaList
+	if err := r.Reader.List(ctx, &list, client.InNamespace(ns)); err != nil {
+		return err
+	}
+	for i := range list.Items {
+		q := &list.Items[i]
+		hard, limited := q.Spec.Hard[quotaResource]
+		if !limited {
+			continue
+		}
+		if used := q.Status.Used[quotaResource]; used.Value()+int64(n) > hard.Value() {
+			return apierrors.NewForbidden(networkingv1.Resource("networkpolicies"), "", fmt.Errorf(
+				"faltam %d policies, e a cota %s permite %d, com %d em uso; nada foi alterado", n, q.Name, hard.Value(), used.Value()))
+		}
+	}
+	return nil
 }
 
 func (r *NetworkPolicyProfileReconciler) deletePolicy(ctx context.Context, p *v1alpha1.NetworkPolicyProfile, np *networkingv1.NetworkPolicy, reason string) error {

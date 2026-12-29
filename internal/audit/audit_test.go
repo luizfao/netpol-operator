@@ -310,3 +310,20 @@ func TestWatcherFindsUnrecordedChanges(t *testing.T) {
 		t.Fatalf("cada diferença aparece uma vez: %+v", l)
 	}
 }
+
+// O que vem do pedido tem tamanho limitado, em qualquer campo.
+func TestLongFields(t *testing.T) {
+	s, err := Open("", nil, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	long := strings.Repeat("x", 100_000)
+	s.Record(context.Background(), Event{Message: long, Object: Object{Kind: KindTest, Namespace: long, Name: long}})
+	l, err := s.Query(Filter{}, 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if o := l[0].Object; len(o.Namespace) > 300 || len(o.Name) > 300 || len(l[0].Message) > 3000 {
+		t.Errorf("namespace %d, nome %d, mensagem %d", len(o.Namespace), len(o.Name), len(l[0].Message))
+	}
+}

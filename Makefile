@@ -3,7 +3,7 @@
 # To re-generate a bundle for another specific version without changing the standard setup, you can:
 # - use the VERSION as arg of the bundle target (e.g make bundle VERSION=0.0.2)
 # - use environment variables to overwrite this value (e.g export VERSION=0.0.2)
-VERSION ?= 0.6.0
+VERSION ?= 0.6.1
 
 # CHANNELS define the bundle channels used in the bundle.
 # Add a new line here if you would like to change its default config. (E.g CHANNELS = "candidate,fast,stable")
@@ -241,7 +241,7 @@ deploy-openshift: check-storage ## Install operator, web UI and NetworkPolicy gu
 	@$(KUBECTL) -n $(OPERATOR_NAMESPACE) get secret netpol-operator-ui-cookie >/dev/null 2>&1 || \
 		openssl rand -hex 16 | tr -d '\n' | \
 		$(KUBECTL) -n $(OPERATOR_NAMESPACE) create secret generic netpol-operator-ui-cookie --from-file=cookie=/dev/stdin
-	$(KUBECTL) kustomize $(OVERLAY) | sed "s#image: controller:latest#image: $(IMG)#" | $(KUBECTL) apply -f -
+	$(KUBECTL) kustomize $(OVERLAY) | sed "s#controller:latest#$(IMG)#" | $(KUBECTL) apply -f -
 
 # Sem uma StorageClass, o volume nunca é criado e o operador não sobe. É melhor avisar antes de instalar.
 .PHONY: check-storage

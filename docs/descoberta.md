@@ -129,7 +129,7 @@ Escolha um período que inclua as rotinas raras, como fechamento de mês e backu
 
 Só vê uma coleta quem edita perfis ou tem o papel `netpol-operator-namespace-editor` no namespace. Iniciar, parar, apagar e exportar ficam na [auditoria](auditoria.md).
 
-A coleta fica guardada até alguém apagá-la. Apague-a antes de excluir o namespace.
+A coleta fica guardada até alguém apagá-la. Se o namespace for excluído e recriado com o mesmo nome, ela é descartada.
 
 ## Gerar as policies
 
@@ -144,10 +144,11 @@ O perfil `descoberta-<namespace>` tem uma policy que bloqueia tudo e uma por wor
 |---|---|
 | Pod ou Service do cluster | Namespace, labels e porta do pod |
 | API ou rotas do cluster | `clusterEgress`, que acompanha as mudanças de IP |
+| Destino na rede dos nós, como um DaemonSet em host network | Os IPs vistos na coleta. Se foram mais de 10, os de todos os nós, com um aviso. |
 | Entrada pela rede dos nós, como as sondas e o router em host network | O grupo `host-network` do OpenShift |
 | Fora do cluster | O IP exato |
 
-Os labels que mudam a cada versão ou execução, como `pod-template-hash` e `version`, ficam fora dos seletores.
+Os labels que mudam a cada versão ou execução, como `pod-template-hash` e `version`, ficam fora dos seletores. Se você mudar os labels de um workload durante a coleta, espere mais de 5 minutos, com tráfego, antes de gerar as policies.
 
 > [!WARNING]
 > NetworkPolicy não aceita nomes DNS. Se um serviço externo troca de IP, a regra gerada deixa de valer. Para esses casos, troque o IP pela rede do fornecedor ou use `ExternalNetworks`.

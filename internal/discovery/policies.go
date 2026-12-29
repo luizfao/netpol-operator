@@ -68,13 +68,6 @@ type View struct {
 	UnmatchedNames []string `json:"unmatchedNames"`
 }
 
-// Facts devolve os últimos dados do cluster, ou nil se ainda não foram lidos.
-func (m *Manager) Facts() *cluster.Facts {
-	m.mu.Lock()
-	defer m.mu.Unlock()
-	return m.facts
-}
-
 // View classifica as conexões. facts pode ser nil: sem ele, a classificação é parcial.
 func (c *Collection) View(facts *cluster.Facts) *View {
 	if facts == nil {
@@ -110,6 +103,9 @@ func (c *Collection) View(facts *cluster.Facts) *View {
 				if d.Direction == r.Direction && d.Local == r.Local && d.Peer.Namespace == r.Peer.Namespace &&
 					d.Protocol == r.Protocol && d.port == r.port && contains(c.labels(d.Peer), c.labels(r.Peer)) {
 					d.Service, covered = r.Peer.Name, true
+					// A resposta pode ter sido vista só em uma das duas.
+					d.Answered = d.Answered || r.Answered
+					d.Suggested = d.Problem == "" && (d.Suggested || r.Suggested)
 				}
 			}
 		}
@@ -190,7 +186,7 @@ func (c *Collection) classify(r *Row, f *cluster.Facts) {
 			r.port, r.addrs = port, target.Addrs
 		}
 		if target.HostNetwork {
-			r.Class, r.addrs = ClassNode, r.IPs
+			r.Class, r.addrs = ClassNode, r.hostAddrs(f)
 		} else if len(r.addrs) > 0 {
 			r.Class = ClassNode // Service sem pods selecionáveis: endpoints nos nós ou fora do cluster
 		} else if len(target.Labels) == 0 {
@@ -208,6 +204,23 @@ func (c *Collection) classify(r *Row, f *cluster.Facts) {
 			r.Class = ClassRoutes
 		}
 	}
+}
+
+// hostAddrs são os IPs de um destino na rede dos nós. Quando a coleta não guardou todos, valem os
+// de todos os nós, como em um DaemonSet.
+func (r *Row) hostAddrs(f *cluster.Facts) []string {
+	if !r.MoreIPs {
+		return r.IPs
+	}
+	return slices.Concat(r.IPs, nodeIPs(f))
+}
+
+func nodeIPs(f *cluster.Facts) []string {
+	var out []string
+	for _, n := range f.Nodes {
+		out = append(out, n.IPs...)
+	}
+	return out
 }
 
 func within(ip string, cidrs []string) bool {
@@ -258,6 +271,10 @@ func (c *Collection) Profile(facts *cluster.Facts, ids []string) (p *v1alpha1.Ne
 			notes = append(notes, fmt.Sprintf("%s acessa o Service %s/%s, que não aponta para pods selecionáveis. Serão "+
 				"liberados os IPs dos endpoints dele, definidos por quem administra esse namespace: %s.",
 				r.Local.Name, r.Peer.Namespace, r.Peer.Name, strings.Join(r.addrs, ", ")))
+		}
+		if r.Class == ClassNode && r.Direction == Egress && r.MoreIPs {
+			notes = append(notes, fmt.Sprintf("%s acessa %s, na rede dos nós, em mais de %d IPs. Serão liberados os IPs de "+
+				"todos os nós de hoje, na porta %d: ao incluir um nó, atualize o perfil.", r.Local.Name, r.Peer.Name, maxIPs, r.port))
 		}
 		if r.Class == ClassExternal && r.Direction == Egress && len(r.Names) == 0 {
 			nameless[r.Local.Name] = append(nameless[r.Local.Name], r.Peer.Name)
@@ -329,9 +346,7 @@ func (c *Collection) add(t *v1alpha1.PolicyTemplate, r *Row, facts *cluster.Fact
 		}
 		addrs := r.addrs
 		if r.Direction == Ingress && r.Class == ClassNode {
-			for _, n := range facts.Nodes {
-				addrs = append(slices.Clone(addrs), n.IPs...)
-			}
+			addrs = slices.Concat(addrs, nodeIPs(facts))
 		}
 		for _, a := range slices.Compact(slices.Sorted(slices.Values(addrs))) {
 			ip, err := netip.ParseAddr(a)

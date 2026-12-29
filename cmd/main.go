@@ -270,6 +270,7 @@ func main() {
 	discover := cluster.Discoverer{Reader: mgr.GetAPIReader(), Resolver: net.DefaultResolver}.Discover
 	if err := (&controller.NetworkPolicyProfileReconciler{
 		Client:            mgr.GetClient(),
+		Reader:            mgr.GetAPIReader(),
 		Scheme:            mgr.GetScheme(),
 		OperatorNamespace: operatorNamespace,
 		Discover:          discover,

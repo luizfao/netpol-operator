@@ -100,6 +100,9 @@ func (r *Reconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.Resu
 
 // install cria e retira objetos. Devolve true enquanto espera sair um Deployment que não é dele.
 func (r *Reconciler) install(ctx context.Context, in *v1alpha1.NetPolOperator) (bool, error) {
+	if err := r.checkNamespace(ctx); err != nil {
+		return false, err
+	}
 	networks, err := r.podNetworks(ctx)
 	if err != nil {
 		return false, err
@@ -154,6 +157,22 @@ func (r *Reconciler) install(ctx context.Context, in *v1alpha1.NetPolOperator) (
 		}
 	}
 	return false, nil
+}
+
+// checkNamespace recusa um namespace com outras aplicações, como openshift-operators: o isolamento
+// vale para todos os pods dele e as deixaria sem rede.
+func (r *Reconciler) checkNamespace(ctx context.Context) error {
+	var list appsv1.DeploymentList
+	if err := r.Live.List(ctx, &list, client.InNamespace(r.Namespace)); err != nil {
+		return err
+	}
+	for i := range list.Items {
+		if n := list.Items[i].Name; n != operatorName && n != installerAccount {
+			return &problem{"SharedNamespace", "O namespace " + r.Namespace + " tem outra aplicação, " + n + ", que ficaria sem rede: " +
+				"o NetPol Operator isola todos os pods do namespace dele. Reinstale-o em um namespace só dele, como " + manifestNamespace + "."}
+		}
+	}
+	return nil
 }
 
 // podNetworks lê do OpenShift as redes dos pods. Durante uma migração de rede, status e spec
