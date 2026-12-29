@@ -2,7 +2,7 @@
 
 Ao final, um namespace de teste terá entrada e saída isoladas por um perfil.
 
-Este guia instala pela linha de comando. Para instalar pelo console, siga [Instalar pelo catálogo](catalogo.md) e volte ao passo 2.
+Este guia instala por manifestos, a partir de uma cópia do repositório. Serve para quem não usa o OLM ou gera a própria imagem. O caminho mais simples, sem baixar nada, é [o do README](../README.md#instalar). Se você instalou [pelo catálogo](catalogo.md), comece no passo 2.
 
 ## Antes de começar
 
@@ -54,7 +54,7 @@ oc -n netpol-operator-system delete pod -l control-plane=controller-manager
 
 ```sh
 oc create namespace teste-netpol
-oc apply -f config/samples/isolamento-padrao.yaml
+oc apply -f https://raw.githubusercontent.com/luizfao/netpol-operator/main/config/samples/isolamento-padrao.yaml
 ```
 
 O exemplo vale para o namespace `teste-netpol` e vem com `mode: DryRun`: nada é alterado no cluster.
