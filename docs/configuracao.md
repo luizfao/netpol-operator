@@ -106,7 +106,7 @@ Para testar, o operador cria pods nos namespaces. Uma ValidatingAdmissionPolicy 
 
 Um teste pode ligar ou desligar o monitoramento do namespace enquanto roda. Outra trava, `netpol-operator-test-monitoring`, só aceita isso de quem pode alterar as NetworkPolicies dele. Depende do [painel de efetividade](#painel-de-efetividade).
 
-Os pods usam a imagem do operador, e a trava só aceita ela. Se um webhook do cluster troca o endereço das imagens, os pods de teste são recusados: exclua dele os pods com o label `netpol.luizfao.github.io/test`. Se a imagem estiver no registry interno do OpenShift, os namespaces testados precisam poder baixá-la:
+Os pods usam a imagem do operador, e a trava só aceita ela. Se um webhook do cluster troca o endereço das imagens, os pods de teste são recusados: exclua dele o namespace do operador e os pods com o label `netpol.luizfao.github.io/test`. Se a imagem estiver no registry interno do OpenShift, os namespaces testados precisam poder baixá-la:
 
 ```sh
 oc adm policy add-role-to-group system:image-puller system:serviceaccounts:NAMESPACE -n netpol-operator-system
@@ -171,7 +171,7 @@ Em uma instalação que já tinha volume, `STORAGE=false` só deixa de usá-lo. 
 | `--discovery-cert-dir` | vazio | Diretório com `tls.crt` e `tls.key` desse endereço |
 | `--discovery-token-file` | vazio | Arquivo com o token exigido de quem envia fluxos, com ao menos 32 caracteres |
 | `--zap-devel` | `false` | Log em texto e mais detalhado, no lugar de JSON |
-| `--enable-policy-tests` | `false` | Executa os `NetworkPolicyTest`. Exige [config/tests](../config/tests); ligado na instalação OpenShift. |
+| `--enable-policy-tests` | `false` | Executa os `NetworkPolicyTest`. Exige [config/tests](../config/tests), com a imagem do operador no lugar de `controller:latest` em `pod_guard.yaml`; ligado na instalação OpenShift. |
 | `--enable-effectiveness` | `false` | Liga o [painel de efetividade](efetividade.md). Exige [config/effectiveness](../config/effectiveness); ligado na instalação OpenShift. |
 | `--leader-elect` | `false` | Eleição de líder; ligada na instalação |
 

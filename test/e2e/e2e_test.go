@@ -356,8 +356,15 @@ var _ = Describe("Manager", Ordered, func() {
 
 		It("should test the policies in force with real connections", func() {
 			By("enabling the policy tests")
+			// A trava só aceita a imagem do operador, que a instalação grava nela.
+			manifests, err := utils.Run(exec.Command("kubectl", "kustomize", "config/tests"))
+			Expect(err).NotTo(HaveOccurred())
+			Expect(manifests).To(ContainSubstring("controller:latest"))
+			cmd := exec.Command("kubectl", "apply", "-f", "-")
+			cmd.Stdin = strings.NewReader(strings.ReplaceAll(manifests, "controller:latest", projectImage))
+			_, err = utils.Run(cmd)
+			Expect(err).NotTo(HaveOccurred())
 			for _, args := range [][]string{
-				{"apply", "-k", "config/tests"},
 				{"patch", "deployment", serviceAccountName, "-n", namespace, "--type=json", "-p",
 					`[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--enable-policy-tests"}]`},
 				{"rollout", "status", "deployment", serviceAccountName, "-n", namespace, "--timeout=3m"},
@@ -367,9 +374,9 @@ var _ = Describe("Manager", Ordered, func() {
 			}
 
 			By("isolating a namespace, except for DNS")
-			cmd := exec.Command("kubectl", "apply", "-f", "-")
+			cmd = exec.Command("kubectl", "apply", "-f", "-")
 			cmd.Stdin = strings.NewReader(isolatedNamespace)
-			_, err := utils.Run(cmd)
+			_, err = utils.Run(cmd)
 			Expect(err).NotTo(HaveOccurred())
 
 			var result struct {
