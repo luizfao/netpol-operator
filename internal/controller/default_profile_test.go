@@ -85,8 +85,10 @@ var _ = Describe("Perfil padrão", Ordered, func() {
 	It("não desfaz a edição do administrador", func() {
 		p, err := get()
 		Expect(err).NotTo(HaveOccurred())
+		before := p.DeepCopy()
 		p.Spec.Description = "editado"
-		Expect(k8sClient.Update(ctx, p)).To(Succeed())
+		// Patch, e não Update: o controlador grava o status ao mesmo tempo.
+		Expect(k8sClient.Patch(ctx, p, client.MergeFrom(before))).To(Succeed())
 		Expect(d.Start(ctx)).To(Succeed())
 		p, err = get()
 		Expect(err).NotTo(HaveOccurred())
