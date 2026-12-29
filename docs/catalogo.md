@@ -1,6 +1,6 @@
 # Instalar pelo catálogo
 
-Instala o operador pelo console do OpenShift, com as opções em um formulário.
+Instala o operador pelo console do OpenShift, com as opções em um formulário. Para fazer tudo por `oc`, siga [o README](../README.md#instalar).
 
 > [!NOTE]
 > Testado no OpenShift 4.20.49 com a versão 0.5.2: instalar, atualizar, remover e instalar de novo, por `oc`. O formulário do console ainda não foi testado. Use primeiro em um cluster de teste.
@@ -85,6 +85,13 @@ Instale pelo catálogo no mesmo namespace. O instalador substitui o Deployment, 
 ## Atualizar
 
 O cluster procura versões novas a cada hora. Com aprovação manual, a atualização espera por você em **Installed Operators**. Em produção, prefira a manual e leia o [CHANGELOG](../CHANGELOG.md) antes de aprovar.
+
+A instalação por `oc` do README usa a aprovação automática. Para trocar:
+
+```sh
+oc -n netpol-operator-system patch subscription.operators.coreos.com netpol-operator \
+  --type=merge -p '{"spec":{"installPlanApproval":"Manual"}}'
+```
 
 ## Remover
 

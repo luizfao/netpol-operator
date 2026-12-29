@@ -4,6 +4,79 @@ Operador para OpenShift que aplica NetworkPolicies a partir de perfis. O perfil 
 
 ![Animação em sete passos: a descoberta sugere um perfil, o administrador confere e aplica, o operador cria as NetworkPolicies nos namespaces do perfil, o tráfego não liberado é bloqueado, uma alteração feita por fora é desfeita, um teste confere o resultado, e a efetividade e a auditoria mostram o que aconteceu.](docs/imagens/visao-geral.svg)
 
+## Instalar
+
+Você precisa de:
+
+- OpenShift 4.17 ou mais novo, com OVN-Kubernetes, e um usuário `cluster-admin`. Comece por um cluster de teste.
+- Uma StorageClass padrão, para o volume de 5 GiB da auditoria. Sem ela, use `storage: false` no passo 2.
+- Acesso do cluster a `ghcr.io` e `registry.redhat.io`.
+
+> [!WARNING]
+> A instalação ativa uma trava no cluster inteiro: a partir daí, só administradores criam, alteram ou apagam NetworkPolicies. Se times ou pipelines gerenciam as próprias policies, use `networkPolicyGuard: false` no passo 2 ou [dê o acesso a eles](docs/configuracao.md#dar-acesso-a-um-grupo).
+
+Prefere o console, com as opções em um formulário? Siga [Instalar pelo catálogo](docs/catalogo.md) e volte ao passo 3. Pela linha de comando:
+
+**1. Adicione o catálogo e instale o pacote.** Os dois arquivos estão em [catalog](catalog). As versões novas são instaladas sozinhas; em produção, [mude para a aprovação manual](docs/catalogo.md#atualizar).
+
+```sh
+oc apply -f https://raw.githubusercontent.com/luizfao/netpol-operator/main/catalog/catalogsource.yaml
+oc apply -f https://raw.githubusercontent.com/luizfao/netpol-operator/main/catalog/subscription.yaml
+oc -n netpol-operator-system wait subscription.operators.coreos.com/netpol-operator \
+  --for=jsonpath='{.status.state}'=AtLatestKnown --timeout=10m
+CSV=$(oc -n netpol-operator-system get subscription.operators.coreos.com/netpol-operator -o jsonpath='{.status.installedCSV}')
+oc -n netpol-operator-system wait "clusterserviceversion/$CSV" \
+  --for=jsonpath='{.status.phase}'=Succeeded --timeout=10m
+```
+
+**2. Crie o operador.** O pacote só traz o instalador; este recurso cria o resto. Sem `spec`, valem as opções padrão. [Veja todas](docs/catalogo.md#opções).
+
+```sh
+oc apply -f - <<'EOF'
+apiVersion: netpol.luizfao.github.io/v1alpha1
+kind: NetPolOperator
+metadata:
+  name: cluster
+EOF
+oc wait netpoloperator/cluster --for=condition=Available --timeout=10m
+```
+
+**3. Inclua um namespace no perfil padrão.** A instalação já traz o [`isolamento-padrao`](docs/uso.md#o-perfil-padrão), que isola a entrada e a saída. Ele vem em simulação e sem namespaces, então nada é aplicado ainda.
+
+```sh
+oc create namespace teste-netpol
+oc patch npp isolamento-padrao --type=merge -p '{"spec":{"namespaces":["teste-netpol"]}}'
+oc get npp isolamento-padrao -o jsonpath='{.status.namespaces}{"\n"}'
+```
+
+O resultado deve dizer `criaria 2, atualizaria 0 e removeria 0 policies`. Se vier vazio, repita o último comando em alguns segundos. Se o perfil não existir, a versão instalada é anterior à 0.7.0: crie-o com `oc apply -f https://raw.githubusercontent.com/luizfao/netpol-operator/main/config/samples/isolamento-padrao.yaml`.
+
+**4. Confira na interface e aplique.** Entre com o login do OpenShift, abra o perfil e veja a aba **Policies neste cluster**, com os IPs já calculados.
+
+```sh
+oc get netpoloperator cluster -o jsonpath='{.status.url}{"\n"}'
+```
+
+Se estiver certo, mude o perfil para `Enforce`:
+
+```sh
+oc patch npp isolamento-padrao --type=merge -p '{"spec":{"mode":"Enforce"}}'
+oc -n teste-netpol get networkpolicy
+```
+
+A lista mostra `isolamento-padrao.entrada` e `isolamento-padrao.saida`. O namespace está isolado.
+
+**5. Desfaça o teste.** As policies saem com o namespace, e o perfil volta a como veio. Não o exclua: o operador não o cria de novo.
+
+```sh
+oc delete namespace teste-netpol
+oc patch npp isolamento-padrao --type=merge -p '{"spec":{"mode":"DryRun","namespaces":[]}}'
+```
+
+A seguir: [crie os seus perfis](docs/uso.md), leia [o que configurar antes de usar em produção](docs/seguranca.md#antes-de-usar-em-produção) ou [remova o operador](docs/catalogo.md#remover). Se algo falhar na instalação, veja [Resolver problemas](docs/catalogo.md#resolver-problemas).
+
+## Como é um perfil
+
 ```yaml
 apiVersion: netpol.luizfao.github.io/v1alpha1
 kind: NetworkPolicyProfile
@@ -36,7 +109,7 @@ O que ele faz além de copiar policies:
 | Para | Leia |
 |---|---|
 | Instalar pela tela de operadores do OpenShift | [Instalar pelo catálogo](docs/catalogo.md) |
-| Instalar pela linha de comando e aplicar o primeiro perfil | [Quickstart](docs/quickstart.md) |
+| Instalar por manifestos, sem o catálogo, ou com uma imagem própria | [Quickstart por manifestos](docs/quickstart.md) |
 | Criar perfis, usar a interface e resolver problemas | [Guia de uso](docs/uso.md) |
 | Consultar os campos do perfil, permissões e opções de instalação | [Configuração](docs/configuracao.md) |
 | Descobrir o tráfego de um namespace e gerar as policies | [Descoberta de tráfego](docs/descoberta.md) |
@@ -44,7 +117,7 @@ O que ele faz além de copiar policies:
 | Ver quem alterou o quê e guardar os registros | [Auditoria](docs/auditoria.md) |
 | Entender por que o operador é assim | [Decisões](docs/decisoes/README.md) |
 | Proteger a instalação | [Segurança](docs/seguranca.md) |
-| Alterar o código | [Desenvolvimento](docs/desenvolvimento.md) |
+| Alterar o código | [Desenvolvimento](docs/desenvolvimento.md) e [AGENTS.md](AGENTS.md) |
 
 ## Outros operadores
 

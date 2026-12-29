@@ -2,7 +2,7 @@
 
 Ao final, um namespace de teste terá entrada e saída isoladas por um perfil.
 
-Este guia instala pela linha de comando. Para instalar pelo console, siga [Instalar pelo catálogo](catalogo.md) e volte ao passo 2.
+Este guia instala por manifestos, a partir de uma cópia do repositório. Serve para quem não usa o OLM ou gera a própria imagem. O caminho mais simples, sem baixar nada, é [o do README](../README.md#instalar). Se você instalou [pelo catálogo](catalogo.md), comece no passo 2.
 
 ## Antes de começar
 
@@ -61,7 +61,7 @@ oc patch npp isolamento-padrao --type=merge -p '{"spec":{"namespaces":["teste-ne
 
 Enquanto ele estiver em simulação, nada é alterado no cluster. O que cada regra faz está nos comentários de [isolamento-padrao.yaml](../config/samples/isolamento-padrao.yaml).
 
-Se o perfil não existir, alguém o apagou ou a versão é anterior à 0.7.0. Crie-o com `oc apply -f config/samples/isolamento-padrao.yaml`.
+Se o perfil não existir, alguém o apagou ou a versão é anterior à 0.7.0. Crie-o com `oc apply -f https://raw.githubusercontent.com/luizfao/netpol-operator/main/config/samples/isolamento-padrao.yaml`.
 
 ## 3. Veja o que seria feito
 

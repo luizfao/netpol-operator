@@ -1,0 +1,29 @@
+# Instala o operador pelo catálogo, sem passar pela tela do console. Aplique depois de
+# catalogsource.yaml, como cluster-admin.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: netpol-operator-system
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+# Sem targetNamespaces: o operador atende o cluster inteiro, o único modo que ele aceita.
+apiVersion: operators.coreos.com/v1
+kind: OperatorGroup
+metadata:
+  name: netpol-operator
+  namespace: netpol-operator-system
+---
+apiVersion: operators.coreos.com/v1alpha1
+kind: Subscription
+metadata:
+  name: netpol-operator
+  namespace: netpol-operator-system
+spec:
+  name: netpol-operator
+  channel: alpha
+  source: netpol-operator
+  sourceNamespace: openshift-marketplace
+  # Automatic instala as versões novas sozinho. Em produção, prefira Manual.
+  installPlanApproval: Automatic
