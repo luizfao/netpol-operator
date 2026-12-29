@@ -109,7 +109,7 @@ var _ = BeforeSuite(func() {
 	Expect(err).NotTo(HaveOccurred())
 	discover := cluster.Discoverer{Reader: mgr.GetAPIReader(), Resolver: net.DefaultResolver}.Discover
 	Expect((&NetworkPolicyProfileReconciler{
-		Client: mgr.GetClient(), Scheme: mgr.GetScheme(), Audit: auditStore,
+		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(), Audit: auditStore,
 		Discover: func(ctx context.Context) (*cluster.Facts, error) {
 			if discoverFails.Load() {
 				return nil, errors.New("falha simulada")
@@ -120,7 +120,7 @@ var _ = BeforeSuite(func() {
 	Expect((&NetworkPolicyTestReconciler{
 		Client: mgr.GetClient(), Reader: mgr.GetAPIReader(), Scheme: mgr.GetScheme(),
 		Planner:           nettest.Planner{Reader: mgr.GetAPIReader(), Resolver: net.DefaultResolver, Discover: discover},
-		OperatorNamespace: testOperatorNS, Image: "x", Monitoring: true, Audit: auditStore,
+		OperatorNamespace: testOperatorNS, Image: "controller:latest", Monitoring: true, Audit: auditStore,
 	}).SetupWithManager(mgr)).To(Succeed())
 	cacheHasService = func(ns, name string) bool {
 		return mgr.GetClient().Get(ctx, client.ObjectKey{Namespace: ns, Name: name}, &corev1.Service{}) == nil
