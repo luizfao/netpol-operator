@@ -65,7 +65,7 @@ func TestServiceWithoutPodsIsNoted(t *testing.T) {
 	must(t, err)
 	_, notes, err := snap.Profile(facts, []string{rows(t, m)["egress fora"].ID})
 	must(t, err)
-	if len(notes) != 1 || !strings.Contains(notes[0], "198.51.100.9") {
+	if !strings.Contains(strings.Join(notes, " "), "198.51.100.9") {
 		t.Errorf("faltou o aviso com os IPs: %q", notes)
 	}
 }

@@ -292,6 +292,9 @@ func (c *Collection) Profile(facts *cluster.Facts, ids []string) (p *v1alpha1.Ne
 				"o acesso será bloqueado.", r.Local.Name, strings.Join(r.Names, ", "), r.Peer.Name))
 		}
 	}
+	if n := c.addDNS(groups, names, rows, ids, facts); n != "" {
+		notes = append(notes, n)
+	}
 	for name, ips := range nameless {
 		slices.Sort(ips)
 		ips = slices.Compact(ips)
