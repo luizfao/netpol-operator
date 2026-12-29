@@ -354,10 +354,12 @@ var _ = Describe("Manager", Ordered, func() {
 
 		It("should bring the default profile, without any namespace", func() {
 			Eventually(func(g Gomega) {
+				// Sem namespaces escolhidos, o operador não grava as contagens zeradas: a condição diz que ele viu o perfil.
 				out, err := exec.Command("kubectl", "get", "npp", "isolamento-padrao", "-o",
-					"jsonpath={.spec.mode}/{.spec.namespaces}/{.status.matchedNamespaces}").Output()
+					`jsonpath={.spec.mode}/{.spec.namespaces}/{.status.namespaces}/`+
+						`{.status.conditions[?(@.type=="Ready")].reason}`).Output()
 				g.Expect(err).NotTo(HaveOccurred())
-				g.Expect(string(out)).To(Equal("DryRun//0"))
+				g.Expect(string(out)).To(Equal("DryRun///DryRun"))
 			}).Should(Succeed())
 		})
 
