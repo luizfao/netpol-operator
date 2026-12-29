@@ -174,7 +174,7 @@ func TestCollectAndExport(t *testing.T) {
 	}
 	p, notes, err := c.Profile(facts, ids)
 	must(t, err)
-	if len(notes) != 1 || !strings.Contains(notes[0], "api.parceiro.example") {
+	if len(notes) != 2 || !strings.Contains(notes[0], "DNS do cluster") || !strings.Contains(notes[1], "api.parceiro.example") {
 		t.Errorf("avisos: %v", notes)
 	}
 	doc, _ := yaml.Marshal(p.Spec)
@@ -212,6 +212,18 @@ policies:
           matchLabels:
             app: pg
             role: db
+    - ports: # acrescentada: a coleta só viu a resposta do Service do DNS
+      - port: 5353
+        protocol: UDP
+      - port: 5353
+        protocol: TCP
+      to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: openshift-dns
+        podSelector:
+          matchLabels:
+            dns.operator.openshift.io/daemonset-dns: default
     ingress:
     - from:
       - namespaceSelector:

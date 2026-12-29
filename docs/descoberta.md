@@ -127,6 +127,12 @@ Ao coletar de novo, você continua de onde parou ou começa do zero.
 
 Escolha um período que inclua as rotinas raras, como fechamento de mês e backup. O que não acontecer durante a coleta ficará bloqueado.
 
+Reinicie os pods da aplicação uma vez durante a coleta, para ela registrar também o que só acontece quando eles iniciam:
+
+```sh
+oc rollout restart deployment,statefulset -n NAMESPACE
+```
+
 Só vê uma coleta quem edita perfis ou tem o papel `netpol-operator-namespace-editor` no namespace. Iniciar, parar, apagar e exportar ficam na [auditoria](auditoria.md).
 
 A coleta fica guardada até alguém apagá-la. Se o namespace for excluído e recriado com o mesmo nome, ela é descartada.
@@ -138,6 +144,7 @@ A coleta fica guardada até alguém apagá-la. Se o namespace for excluído e re
 2. Clique em **Gerar policies** e leia os avisos.
 3. **Abrir como perfil** leva o resultado ao editor. O perfil começa em simulação. Quem não edita perfis copia o YAML e aplica com `oc`.
 4. Salve, confira o status e mude o modo para **Aplicar**.
+5. Reinicie os pods da aplicação de novo, com o mesmo comando, e confira se ela funciona. Assim, todas as conexões já começam com as policies.
 
 O perfil `descoberta-<namespace>` tem uma policy que bloqueia tudo e uma por workload com o que ele usa:
 
@@ -146,6 +153,7 @@ O perfil `descoberta-<namespace>` tem uma policy que bloqueia tudo e uma por wor
 | Pod ou Service do cluster | Namespace, labels e porta do pod |
 | API ou rotas do cluster | `clusterEgress`, que acompanha as mudanças de IP |
 | Destino na rede dos nós, como um DaemonSet em host network | Os IPs vistos na coleta. Se foram mais de 10, os de todos os nós, com um aviso. |
+| DNS do cluster | Liberado para todo workload que se conecta a algo, mesmo sem uma consulta vista, com um aviso. Não é acrescentado se você desmarcar a consulta vista. |
 | Entrada pela rede dos nós, como as sondas e o router em host network | O grupo `host-network` do OpenShift |
 | Fora do cluster | O IP exato |
 
