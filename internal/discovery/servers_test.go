@@ -109,6 +109,31 @@ func TestOpenConnectionWithoutService(t *testing.T) {
 	checkGRPC(t, grpcRows(t, m))
 }
 
+// Uma conexão aberta durante a coleta: só o primeiro registro de cada lado traz as flags de abertura.
+// Os seguintes não podem criar linhas invertidas, haja ou não um Service.
+func TestLaterRecordsKeepDirection(t *testing.T) {
+	for name, sliceNS := range map[string]string{"com Service": "loja", "sem Service": "outro"} {
+		t.Run(name, func(t *testing.T) {
+			m, _ := grpcManager(t, sliceNS)
+			cl, srv := grpcPod("checkout", 43746), grpcPod("payment", 50051)
+			m.Ingest(both(cl, srv))
+			for range 3 {
+				m.Ingest(open(cl, srv))
+			}
+			checkGRPC(t, grpcRows(t, m))
+		})
+	}
+	t.Run("destino externo em porta alta", func(t *testing.T) {
+		m, _ := grpcManager(t, "outro")
+		cl, srv := grpcPod("checkout", 43746), end("203.0.113.9", 50051, "", "", "", "")
+		m.Ingest(both(cl, srv))
+		m.Ingest(open(cl, srv))
+		if got := grpcRows(t, m); len(got) != 1 || got[0].Direction != Egress || got[0].Port != 50051 || got[0].Guess != nil {
+			t.Errorf("linhas: %+v", got)
+		}
+	})
+}
+
 // A correção também vale quando o outro lado só tem IP, e para uma coleta relida do disco.
 func TestSettleAfterRestart(t *testing.T) {
 	ctx := context.Background()

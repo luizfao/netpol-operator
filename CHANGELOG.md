@@ -6,7 +6,7 @@ O projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). Antes 
 
 ### Descoberta de tráfego
 
-- Uma conexão que já estava aberta quando a coleta começou é orientada pelos Services e pelas portas que aceitaram conexões. Sem essa informação, ela aparece como **sentido incerto**, desmarcada, até uma conexão nova esclarecer.
+- O sentido de uma conexão longa vem dos Services e das portas que aceitaram conexões, tanto se ela já estava aberta quando a coleta começou quanto se começou durante a coleta. Sem essa informação, ela aparece como **sentido incerto**, desmarcada, até uma conexão nova esclarecer.
 - Refaça as coletas da 0.6.1 com **Recomeçar do zero**: as conexões já gravadas não são corrigidas.
 
 ## 0.6.1
