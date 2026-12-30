@@ -113,6 +113,7 @@ O que ele faz além de copiar policies:
 | Criar perfis, usar a interface e resolver problemas | [Guia de uso](docs/uso.md) |
 | Consultar os campos do perfil, permissões e opções de instalação | [Configuração](docs/configuracao.md) |
 | Descobrir o tráfego de um namespace e gerar as policies | [Descoberta de tráfego](docs/descoberta.md) |
+| Ver o resultado com aplicações reais, em uso normal e sob ataque | [Teste com aplicações reais](docs/teste-aplicacoes-reais.md) |
 | Ver o que as policies protegem e bloqueiam | [Efetividade](docs/efetividade.md) |
 | Ver quem alterou o quê e guardar os registros | [Auditoria](docs/auditoria.md) |
 | Entender por que o operador é assim | [Decisões](docs/decisoes/README.md) |
