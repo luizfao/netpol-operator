@@ -174,7 +174,7 @@ func TestCollectAndExport(t *testing.T) {
 	}
 	p, notes, err := c.Profile(facts, ids)
 	must(t, err)
-	if len(notes) != 1 || !strings.Contains(notes[0], "api.parceiro.example") {
+	if len(notes) != 2 || !strings.Contains(notes[0], "DNS do cluster") || !strings.Contains(notes[1], "api.parceiro.example") {
 		t.Errorf("avisos: %v", notes)
 	}
 	doc, _ := yaml.Marshal(p.Spec)
@@ -212,6 +212,18 @@ policies:
           matchLabels:
             app: pg
             role: db
+    - ports: # acrescentada: a coleta só viu a resposta do Service do DNS
+      - port: 5353
+        protocol: UDP
+      - port: 5353
+        protocol: TCP
+      to:
+      - namespaceSelector:
+          matchLabels:
+            kubernetes.io/metadata.name: openshift-dns
+        podSelector:
+          matchLabels:
+            dns.operator.openshift.io/daemonset-dns: default
     ingress:
     - from:
       - namespaceSelector:
@@ -266,7 +278,10 @@ func TestOrient(t *testing.T) {
 		"meio, volta":    {Flow{Src: b, Dst: a}, true},
 		"porta alta syn": {Flow{Src: web(1000), Dst: web(45000), Syn: true}, false},
 	} {
-		cl, srv, reply := tc.f.orient()
+		cl, srv, reply, sure := tc.f.orient(func(*Endpoint) bool { return false })
+		if !sure {
+			t.Errorf("%s: o sentido deveria ser certo", name)
+		}
 		if reply != tc.reply {
 			t.Errorf("%s: resposta=%v", name, reply)
 		}
