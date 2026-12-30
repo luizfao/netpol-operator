@@ -8,6 +8,13 @@ Operador para OpenShift, em Go com Operator SDK, que aplica NetworkPolicies a pa
 
 O mesmo binário tem três papéis: o operador; com o argumento `install`, o instalador do catálogo, que lê o `NetPolOperator` e cria o operador; e o programa que roda nos pods de teste (`internal/nettest`).
 
+## Em toda mudança
+
+1. **Teste.** Código novo ou corrigido vem com um teste que falha sem ele. `make test` e `make lint` passam antes do pull request. O que depende do OpenShift, confira em um cluster de teste ou diga no pull request que não foi testado.
+2. **Garanta a segurança.** Siga as [regras para mudanças](docs/seguranca.md#regras-para-mudanças) e confira se a mudança amplia o que o operador, ou quem o usa, consegue ver ou alterar. Se ampliar, explique o motivo no pull request, sem descrever falhas.
+3. **Documente no mesmo pull request.** Atualize o guia do que mudou para quem usa e o [CHANGELOG](CHANGELOG.md), e registre em [decisões](docs/decisoes/README.md) o que muda a API, as permissões ou as dependências.
+4. **Separe o que é sensível.** O que mostra uma falha ou um ambiente real fica fora deste repositório: veja [Documentação sensível](#documentação-sensível).
+
 ## Leia antes de mudar
 
 | Vai mexer em | Leia |
@@ -97,3 +104,12 @@ O repositório é público, com as issues, os pull requests e os commits.
 
 - **Falhas de segurança**, mesmo já corrigidas. Siga o [SECURITY.md](SECURITY.md). O texto público diz só o que mudou e o que o administrador precisa fazer.
 - **Credenciais e dados de um cluster real**: tokens, nomes, domínios, IPs, usuários, capturas de tela. Nos exemplos, use nomes fictícios e as faixas de documentação, como `192.0.2.0/24`.
+
+### Documentação sensível
+
+Relatórios de segurança, limites conhecidos e resultados de testes em clusters reais ficam em um repositório privado do projeto. Se precisar consultá-lo ou acrescentar algo:
+
+- Peça o acesso ao mantenedor e diga para quê. Se o pedido descreve uma falha, use o canal privado do [SECURITY.md](SECURITY.md), não uma issue.
+- Sem o acesso, entregue o conteúdo ao mantenedor por esse mesmo canal.
+- Não cite o nome, o endereço nem trechos dele em arquivos, issues, pull requests ou commits.
+- Agente de código: não procure esse repositório nem tente acessá-lo por conta própria. Avise a pessoa com quem trabalha.
