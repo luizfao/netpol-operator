@@ -144,6 +144,10 @@ Pelo console, as opções ficam em um formulário: veja [Instalar pelo catálogo
 
 `make deploy-openshift` aplica [config/openshift](../config/openshift), que reúne o operador, a interface, a trava, os testes, o [painel de efetividade](efetividade.md) e a [auditoria](auditoria.md). `make deploy-openshift-discovery` acrescenta a [descoberta de tráfego](descoberta.md). `make deploy` instala só o operador, sem interface nem trava.
 
+### Perfil padrão
+
+Na primeira vez que inicia, o operador cria o perfil [`isolamento-padrao`](uso.md#o-perfil-padrão), em simulação e sem namespaces. Ele guarda no ConfigMap `netpol-operator-default-profile`, do próprio namespace, que já fez isso, e não o cria outra vez.
+
 ### Armazenamento
 
 A instalação cria um volume de 5 GiB na StorageClass padrão do cluster. Nele ficam a auditoria, as coletas de tráfego e a primeira medição do painel de efetividade. Antes de instalar, o `make` confere se há uma StorageClass padrão. Para usar outra, ou outro tamanho, edite [pvc.yaml](../config/storage/pvc.yaml).

@@ -5,7 +5,7 @@ O projeto segue a estrutura do [Operator SDK](https://sdk.operatorframework.io/)
 | Diretório | Conteúdo |
 |---|---|
 | `api/v1alpha1` | Tipos do `NetworkPolicyProfile` e do `NetworkPolicyTest` |
-| `internal/profile` | Regras do perfil: seleção de namespaces e geração das policies |
+| `internal/profile` | Regras do perfil: seleção de namespaces e geração das policies. `default.yaml` é o perfil que a instalação cria; mude junto o de `config/samples`. |
 | `internal/cluster` | Descoberta de IPs e cálculo de `clusterEgress` |
 | `internal/controller` | Reconciliação |
 | `internal/nettest` | Cálculo do esperado e conexões dos [testes de policies](uso.md#testar-as-policies) |

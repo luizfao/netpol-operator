@@ -2,14 +2,20 @@
 
 O projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). Antes da 1.0, uma versão nova pode mudar campos do perfil; quando isso acontecer, estará descrito aqui.
 
-## 0.6.2
+## 0.7.0
+
+### Perfil padrão
+
+- **A instalação já traz um perfil pronto.** O operador cria o `isolamento-padrao` na primeira vez que inicia, em simulação e sem namespaces: nada muda no cluster até você [escolher onde aplicá-lo](docs/quickstart.md#2-escolha-onde-aplicar-o-perfil-padrão). Ao atualizar, você também o recebe, uma vez.
+- Se você editar ou apagar esse perfil, as atualizações respeitam a sua mudança. Se já tem um com o mesmo nome, ele fica como está.
+- O operador ganha a permissão de criar ConfigMaps no próprio namespace e de ler o `netpol-operator-default-profile`, onde anota que o perfil já foi criado.
 
 ### Descoberta de tráfego
 
 - O sentido de uma conexão longa vem dos Services e das portas que aceitaram conexões, tanto se ela já estava aberta quando a coleta começou quanto se começou durante a coleta. Sem essa informação, ela aparece como **sentido incerto**, desmarcada, até uma conexão nova esclarecer.
 - O perfil gerado libera o DNS do cluster para todo workload que se conecta a algo, mesmo que a coleta não tenha visto uma consulta. Um aviso lista onde a regra foi acrescentada.
 - O guia recomenda [reiniciar a aplicação](docs/descoberta.md#coletar) uma vez durante a coleta e outra depois de aplicar o perfil.
-- Refaça as coletas da 0.6.1 com **Recomeçar do zero**: as conexões já gravadas não são corrigidas.
+- Refaça as coletas feitas até a 0.6.1 com **Recomeçar do zero**: as conexões já gravadas não são corrigidas.
 
 ## 0.6.1
 

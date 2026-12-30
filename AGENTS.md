@@ -59,6 +59,7 @@ Não os edite à mão. O CI recusa o pull request se estiverem desatualizados.
 |---|---|
 | Campo novo em um perfil | CRD, testes, [configuracao.md](docs/configuracao.md) e, se fizer sentido, a interface |
 | Opção nova de instalação | `NetPolOperator`, `internal/install/render.go`, o formulário em `config/manifests/bases` e [catalogo.md](docs/catalogo.md#opções) |
+| Regra do perfil padrão (`internal/profile/default.yaml`) | A mesma em `config/samples/isolamento-padrao.yaml`; um teste compara os dois |
 | Objeto novo em `config/` | Um componente em `internal/install/render.go` |
 | Permissão nova do operador | O motivo no pull request e, se amplia o que ele alcança, uma decisão |
 | Rota nova na interface | A consulta ao RBAC do usuário e um teste com um usuário sem permissão |

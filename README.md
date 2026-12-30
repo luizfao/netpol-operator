@@ -41,15 +41,15 @@ EOF
 oc wait netpoloperator/cluster --for=condition=Available --timeout=10m
 ```
 
-**3. Crie o primeiro perfil, em simulação.** O exemplo isola a entrada e a saída do namespace `teste-netpol` e ainda não aplica nada.
+**3. Inclua um namespace no perfil padrão.** A instalação já traz o [`isolamento-padrao`](docs/uso.md#o-perfil-padrão), que isola a entrada e a saída. Ele vem em simulação e sem namespaces, então nada é aplicado ainda.
 
 ```sh
 oc create namespace teste-netpol
-oc apply -f https://raw.githubusercontent.com/luizfao/netpol-operator/main/config/samples/isolamento-padrao.yaml
+oc patch npp isolamento-padrao --type=merge -p '{"spec":{"namespaces":["teste-netpol"]}}'
 oc get npp isolamento-padrao -o jsonpath='{.status.namespaces}{"\n"}'
 ```
 
-O resultado deve dizer `criaria 2, atualizaria 0 e removeria 0 policies`. Se vier vazio, repita o último comando em alguns segundos.
+O resultado deve dizer `criaria 2, atualizaria 0 e removeria 0 policies`. Se vier vazio, repita o último comando em alguns segundos. Se o perfil não existir, a versão instalada é anterior à 0.7.0: crie-o com `oc apply -f https://raw.githubusercontent.com/luizfao/netpol-operator/main/config/samples/isolamento-padrao.yaml`.
 
 **4. Confira na interface e aplique.** Entre com o login do OpenShift, abra o perfil e veja a aba **Policies neste cluster**, com os IPs já calculados.
 
@@ -66,11 +66,11 @@ oc -n teste-netpol get networkpolicy
 
 A lista mostra `isolamento-padrao.entrada` e `isolamento-padrao.saida`. O namespace está isolado.
 
-**5. Desfaça o teste.** Excluir o perfil remove as policies que ele criou.
+**5. Desfaça o teste.** As policies saem com o namespace, e o perfil volta a como veio. Não o exclua: o operador não o cria de novo.
 
 ```sh
-oc delete npp isolamento-padrao
 oc delete namespace teste-netpol
+oc patch npp isolamento-padrao --type=merge -p '{"spec":{"mode":"DryRun","namespaces":[]}}'
 ```
 
 A seguir: [crie os seus perfis](docs/uso.md), leia [o que configurar antes de usar em produção](docs/seguranca.md#antes-de-usar-em-produção) ou [remova o operador](docs/catalogo.md#remover). Se algo falhar na instalação, veja [Resolver problemas](docs/catalogo.md#resolver-problemas).
@@ -125,7 +125,7 @@ Só a [descoberta de tráfego](docs/descoberta.md), que é opcional, precisa de 
 
 ## Situação
 
-Versão 0.6.2, API `v1alpha1`: os campos ainda podem mudar. O que mudou em cada versão está em [Versões](CHANGELOG.md).
+Versão 0.7.0, API `v1alpha1`: os campos ainda podem mudar. O que mudou em cada versão está em [Versões](CHANGELOG.md).
 
 O operador foi testado no OpenShift 4.20.49, com OVN-Kubernetes: isolamento, interface, auditoria, monitoramento dos bloqueios, [descoberta de tráfego](docs/descoberta.md) e [instalação pelo catálogo](docs/catalogo.md) (versão 0.5.2). Ainda **não foi testado** aplicando policies em namespaces de sistema nem em outras versões do OpenShift. Comece com perfis em `DryRun`.
 

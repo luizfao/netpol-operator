@@ -1,5 +1,6 @@
 # Guia de uso
 
+- [O perfil padrão](#o-perfil-padrão)
 - [Criar um perfil](#criar-um-perfil)
 - [Aplicar a um grupo de namespaces](#aplicar-a-um-grupo-de-namespaces)
 - [Liberar destinos de saída](#liberar-destinos-de-saída)
@@ -7,6 +8,24 @@
 - [Adotar namespaces que já têm policies](#adotar-namespaces-que-já-têm-policies)
 - [Testar as policies](#testar-as-policies)
 - [Resolver problemas](#resolver-problemas)
+
+## O perfil padrão
+
+A instalação cria o perfil `isolamento-padrao`, em simulação e sem namespaces. Ele não muda nada até você incluir namespaces nele e mudar o modo para `Enforce`.
+
+| Sentido | O que ele libera |
+|---|---|
+| Entrada | Pods do mesmo namespace, router do OpenShift, monitoramento da plataforma e das aplicações |
+| Saída | DNS, pods do mesmo namespace, rotas do cluster (80 e 443) e redes externas. Outros namespaces, nós e API ficam bloqueados. |
+
+Uma aplicação que acessa um banco ou outra aplicação do cluster em outro namespace precisa de mais regras: edite o perfil ou crie outro.
+
+O perfil é seu depois de criado. Você pode editá-lo ou apagá-lo, e as atualizações do operador não o alteram nem o recriam. Para recebê-lo de novo depois de apagar, apague também a marca e reinicie o operador:
+
+```sh
+oc -n netpol-operator-system delete configmap netpol-operator-default-profile
+oc -n netpol-operator-system rollout restart deployment/netpol-operator-controller-manager
+```
 
 ## Criar um perfil
 

@@ -18,7 +18,7 @@ Este guia instala por manifestos, a partir de uma cópia do repositório. Serve 
 ## 1. Instale
 
 ```sh
-export IMG=ghcr.io/luizfao/netpol-operator:v0.6.2
+export IMG=ghcr.io/luizfao/netpol-operator:v0.7.0
 make deploy-openshift IMG=$IMG KUBECTL=oc
 oc -n netpol-operator-system rollout status deployment/netpol-operator-controller-manager
 ```
@@ -33,7 +33,7 @@ Se você está atualizando uma instalação sem volume, este passo cria um. Os r
 Só é necessário se o cluster não alcança o `ghcr.io` ou se você mudou o código. Precisa de Podman ou Docker e de um registry de onde o cluster possa baixar a imagem. O Go não é necessário: a compilação ocorre dentro do container.
 
 ```sh
-export IMG=quay.io/SEU_USUARIO/netpol-operator:v0.6.2
+export IMG=quay.io/SEU_USUARIO/netpol-operator:v0.7.0
 make docker-build docker-push IMG=$IMG CONTAINER_TOOL=podman
 make deploy-openshift IMG=$IMG KUBECTL=oc
 ```
@@ -50,14 +50,18 @@ oc -n netpol-operator-system secrets link netpol-operator-controller-manager ima
 oc -n netpol-operator-system delete pod -l control-plane=controller-manager
 ```
 
-## 2. Crie um perfil em simulação
+## 2. Escolha onde aplicar o perfil padrão
+
+A instalação já traz o perfil `isolamento-padrao`, em simulação (`mode: DryRun`) e sem namespaces. Inclua um namespace de teste nele:
 
 ```sh
 oc create namespace teste-netpol
-oc apply -f https://raw.githubusercontent.com/luizfao/netpol-operator/main/config/samples/isolamento-padrao.yaml
+oc patch npp isolamento-padrao --type=merge -p '{"spec":{"namespaces":["teste-netpol"]}}'
 ```
 
-O exemplo vale para o namespace `teste-netpol` e vem com `mode: DryRun`: nada é alterado no cluster.
+Enquanto ele estiver em simulação, nada é alterado no cluster. O que cada regra faz está nos comentários de [isolamento-padrao.yaml](../config/samples/isolamento-padrao.yaml).
+
+Se o perfil não existir, alguém o apagou ou a versão é anterior à 0.7.0. Crie-o com `oc apply -f https://raw.githubusercontent.com/luizfao/netpol-operator/main/config/samples/isolamento-padrao.yaml`.
 
 ## 3. Veja o que seria feito
 

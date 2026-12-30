@@ -52,7 +52,7 @@ Terminada a instalação, o console oferece o botão para criar a **Instalação
 > [!WARNING]
 > Com a trava ligada, só administradores criam, alteram ou apagam NetworkPolicies no cluster inteiro. Se times ou pipelines gerenciam as próprias policies, desligue-a ou [dê o acesso a eles](configuracao.md#dar-acesso-a-um-grupo) antes.
 
-Acompanhe em **Situação**. Quando `Available` for `True`, o endereço da interface aparece no mesmo lugar. Continue no [passo 2 do quickstart](quickstart.md#2-crie-um-perfil-em-simulação).
+Acompanhe em **Situação**. Quando `Available` for `True`, o endereço da interface aparece no mesmo lugar. Continue no [passo 2 do quickstart](quickstart.md#2-escolha-onde-aplicar-o-perfil-padrão), que usa o [perfil padrão](uso.md#o-perfil-padrão) já criado.
 
 ## Opções
 
@@ -111,6 +111,7 @@ oc -n netpol-operator-system patch subscription.operators.coreos.com netpol-oper
 Se for instalar de novo, considere que:
 
 - As travas não valem enquanto o operador estiver removido.
+- O [perfil padrão](uso.md#o-perfil-padrão) só é criado de novo se o namespace do operador tiver sido apagado.
 - A instalação nova gera outro token para a descoberta de tráfego. Copie-o para o `FlowCollector`, como em [Trocar o token](descoberta.md#trocar-o-token), ou o operador recusa os envios.
 
 ## Resolver problemas
