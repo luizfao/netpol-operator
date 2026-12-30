@@ -6,7 +6,7 @@ Aplicações públicas, que conversam entre si, com bancos e com a internet, for
 
 ## O que foi testado
 
-O teste é de 29/12/2026, no OpenShift 4.20.49 com OVN-Kubernetes e Network Observability 2.0.1. A versão era a 0.6.2-rc.2, de teste, que não foi publicada. As mudanças dela saem na 0.7.0, que **não passou por este teste**.
+O teste é de 29/12/2026, no OpenShift 4.20.49 com OVN-Kubernetes e Network Observability 2.0.1, com a 0.6.2-rc.2, uma versão de teste que não foi publicada. As mudanças dela saíram na 0.7.0, com que o teste foi [repetido](#repetição-com-a-070) no dia seguinte.
 
 | Namespace | Aplicação | Usa |
 |---|---|---|
@@ -37,6 +37,16 @@ Um quinto namespace, só de verificação, também recebeu um perfil.
 | Para a internet, a destinos que a aplicação não usa | 6 de 6 chegam | 6 bloqueados |
 
 O acesso aos metadados da nuvem é recusado com ou sem policies nesse cluster, então não mede a proteção.
+
+## Repetição com a 0.7.0
+
+Em 30/12/2026, com a 0.7.0 instalada pelo catálogo no mesmo cluster:
+
+- Os mesmos 26 de 27 ataques foram bloqueados.
+- O uso normal deu 9 de 9, também depois de reiniciar as aplicações.
+- Uma coleta nova de 1 hora, com as aplicações [reiniciadas no meio](descoberta.md#coletar), gerou certos os perfis dos quatro namespaces.
+
+A hora de uso contínuo com as policies não foi repetida.
 
 ## O que o teste não cobre
 
