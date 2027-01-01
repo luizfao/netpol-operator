@@ -17,6 +17,7 @@ O projeto segue a estrutura do [Operator SDK](https://sdk.operatorframework.io/)
 | `internal/install` | [Instalador do catálogo](catalogo.md): cria o operador conforme as opções. `manifests.yaml` é gerado por `make operand`. |
 | `config/olm`, `config/manifests` | O que vai no pacote do OLM, com os textos do formulário |
 | `config/operand` | O que o instalador cria |
+| `test/ui` | [Testes da interface](interface.md#testar) no navegador, com um cluster fictício |
 | `catalog` | Versões do catálogo e a imagem dele |
 | `config/openshift` | Instalação completa no OpenShift, sem volume (`STORAGE=false`) |
 | `config/openshift-storage` | A mesma, com volume (`config/storage`). É a instalação padrão. |
@@ -31,6 +32,7 @@ O projeto segue a estrutura do [Operator SDK](https://sdk.operatorframework.io/)
 
 ```sh
 make test                 # testes com kube-apiserver e etcd reais (envtest)
+make test-ui              # interface no Chromium (precisa de Node.js)
 make lint
 make vuln                 # vulnerabilidades conhecidas no Go e nas dependências
 make manifests generate   # depois de mudar api/, config/ ou os marcadores +kubebuilder

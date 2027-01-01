@@ -42,6 +42,28 @@ const cleanups = [];
 export const onLeave = (fn) => { cleanups.push(fn); };
 export const leave = () => { for (const fn of cleanups.splice(0)) fn(); };
 
+// ---------------------------------------------------------------- foco
+
+const FOCUSABLE = 'a[href], button, input, select, textarea, [tabindex="0"]';
+const focusables = (root) => [...root.querySelectorAll(FOCUSABLE)].filter((el) => !el.disabled && !el.closest('[popover]:not(:popover-open)'));
+const nameOf = (el) => `${el.tagName} ${el.getAttribute('aria-label') ?? el.labels?.[0]?.textContent ?? el.textContent}`;
+
+// rememberFocus guarda onde o foco está dentro de root e devolve uma função que o põe de volta depois
+// de a tela ser redesenhada: no elemento de mesmo nome ou, se ele saiu, no que ficou no lugar dele.
+export function rememberFocus(root, el = document.activeElement) {
+  if (!el || !root.contains(el)) return () => {};
+  const all = focusables(root);
+  const at = all.indexOf(el);
+  const name = nameOf(el);
+  const nth = all.filter((x) => nameOf(x) === name).indexOf(el);
+  return () => {
+    if (root.contains(el) && !el.disabled) { el.focus({ preventScroll: true }); return; }
+    const now = focusables(root);
+    (now.filter((x) => nameOf(x) === name)[nth] ?? now[Math.min(Math.max(at, 0), now.length - 1)])?.focus({ preventScroll: true });
+  };
+}
+export function keepFocus(root, draw) { const restore = rememberFocus(root); draw(); restore(); }
+
 // ---------------------------------------------------------------- ícones (PatternFly, MIT)
 
 export const ICONS = {
@@ -91,10 +113,15 @@ export function notice(text, bad = false) {
 }
 
 // run executa uma ação do usuário com o botão travado e mostra a falha.
+let trigger = null; // o botão que iniciou a ação; travado, ele perde o foco
 export const run = (fn) => async (ev) => {
   const btn = ev?.currentTarget;
-  if (btn) btn.disabled = true;
-  try { await fn(ev); } catch (e) { notice(e.message, true); } finally { if (btn) btn.disabled = false; }
+  const focused = btn && btn === document.activeElement;
+  if (btn) { btn.disabled = true; trigger = btn; }
+  try { await fn(ev); } catch (e) { notice(e.message, true); } finally {
+    if (btn) btn.disabled = false;
+    if (focused && document.activeElement === document.body) btn.focus({ preventScroll: true });
+  }
 };
 
 // button: variant é primary, secondary, tertiary, link, danger ou plain (só ícone, com aria-label).
@@ -159,7 +186,11 @@ export function dialog(title, body, action, fn, { danger = false, wide = false, 
     button(action, { variant: danger ? 'danger' : 'primary', type: 'submit' }),
     button(cancel, { variant: 'link', onclick: () => d.close() }))));
   notice(''); // um aviso antigo confundiria a pergunta
-  if (!d.open) d.showModal();
+  if (d.open) return;
+  const active = document.activeElement;
+  const restore = rememberFocus($('main'), active === document.body ? trigger : active);
+  d.addEventListener('close', () => { if (document.activeElement === document.body) restore(); }, { once: true });
+  d.showModal();
 }
 
 // ---------------------------------------------------------------- página
@@ -167,7 +198,8 @@ export function dialog(title, body, action, fn, { danger = false, wide = false, 
 const section = (...children) => h('section', { class: 'pf-v6-c-page__main-section' }, h('div', { class: 'pf-v6-c-page__main-body app-stack' }, children));
 
 // page monta a tela: título, texto de apoio, trilha de navegação, botões e conteúdo.
-// breadcrumb: [[texto, ...partes do endereço], ...]; badge: sigla do recurso, como NP.
+// breadcrumb: [[texto, ...partes do endereço], ...]; badge: sigla do recurso, como NP. O título recebe o foco
+// quando a tela abre, para o leitor de tela anunciá-la e o teclado continuar dali.
 export function page({ title, badge, description, breadcrumb, actions }, ...content) {
   return [
     breadcrumb && h('section', { class: 'pf-v6-c-page__main-breadcrumb' }, h('div', { class: 'pf-v6-c-page__main-body' },
@@ -176,7 +208,7 @@ export function page({ title, badge, description, breadcrumb, actions }, ...cont
           i > 0 && h('span', { class: 'pf-v6-c-breadcrumb__item-divider' }, icon('chevron')),
           to.length ? h('a', { class: 'pf-v6-c-breadcrumb__link', href: href(...to) }, text) : text)))))),
     section(h('div', { class: 'app-heading' },
-      h('div', {}, h('h1', { class: 'pf-v6-c-title pf-m-2xl' }, badge && resourceBadge(badge), title), description && h('p', { class: 'app-subtle' }, description)),
+      h('div', {}, h('h1', { class: 'pf-v6-c-title pf-m-2xl', tabIndex: -1 }, badge && resourceBadge(badge), title), description && h('p', { class: 'app-subtle' }, description)),
       actions && h('div', { class: 'app-actions' }, actions))),
     section(content),
   ].filter(Boolean);
@@ -238,6 +270,10 @@ const COLORS = { success: 'success', warning: 'warning', danger: 'danger', info:
 // label é a etiqueta de situação. kind: success, warning, danger, info ou vazio (neutra).
 export const label = (kind, text, title) => h('span', { class: `pf-v6-c-label pf-m-compact pf-m-filled ${COLORS[kind] ? `pf-m-${kind}` : ''}`, title },
   h('span', { class: 'pf-v6-c-label__content' }, COLORS[kind] && h('span', { class: 'pf-v6-c-label__icon' }, icon(kind)), h('span', { class: 'pf-v6-c-label__text' }, text)));
+// removable é uma etiqueta com botão de retirar.
+export const removable = (text, name, onremove) => h('span', { class: 'pf-v6-c-label pf-m-compact pf-m-outline' },
+  h('span', { class: 'pf-v6-c-label__content' }, h('span', { class: 'pf-v6-c-label__text' }, text)),
+  h('span', { class: 'pf-v6-c-label__actions' }, button('', { variant: 'plain', icon: 'close', class: 'pf-m-no-padding', 'aria-label': name, onclick: onremove })));
 export const labels = (...items) => h('div', { class: 'app-labels' }, items);
 
 const RESOURCES = { NS: 'Namespace', NP: 'NetworkPolicy', NPP: 'NetworkPolicyProfile', S: 'Service', N: 'Node', P: 'Pod', U: 'User', D: 'Deployment', SS: 'StatefulSet', DS: 'DaemonSet', DC: 'DeploymentConfig', RS: 'ReplicaSet', J: 'Job', CJ: 'CronJob' };
@@ -256,7 +292,8 @@ export const search = (text, oninput, value = '') => h('div', { class: 'pf-v6-c-
     h('input', { class: 'pf-v6-c-text-input-group__text-input', type: 'search', placeholder: text, 'aria-label': text, value, oninput: (e) => oninput(e.target.value.trim().toLowerCase()) }))));
 
 // table desenha items() com row(item) => [células]. Uma coluna é um texto ou
-// { title, sort: (item) => valor, narrow }. Para refazer as linhas, chame .draw().
+// { title, sort: (item) => valor, narrow }. empty pode ser uma função.
+// Para refazer as linhas, chame .draw(), que mantém o foco.
 export function table({ label: name, columns, items, row, empty = 'Nenhum item encontrado.' }) {
   const cols = columns.map((c) => (typeof c === 'string' ? { title: c } : c));
   const sort = { by: -1, desc: false };
@@ -277,8 +314,8 @@ export function table({ label: name, columns, items, row, empty = 'Nenhum item e
       th.classList.toggle('app-desc', i === sort.by && sort.desc);
       th.setAttribute('aria-sort', i !== sort.by ? 'none' : sort.desc ? 'descending' : 'ascending');
     });
-    body.replaceChildren(...(list.length ? list.map((it) => h('tr', { class: 'pf-v6-c-table__tr' }, row(it).map((cell, i) => h('td', { class: 'pf-v6-c-table__td', 'data-label': cols[i]?.title || null }, cell))))
-      : [h('tr', { class: 'pf-v6-c-table__tr' }, h('td', { class: 'pf-v6-c-table__td app-empty', colSpan: cols.length }, empty))]));
+    keepFocus(body, () => body.replaceChildren(...(list.length ? list.map((it) => h('tr', { class: 'pf-v6-c-table__tr' }, row(it).map((cell, i) => h('td', { class: 'pf-v6-c-table__td', 'data-label': cols[i]?.title || null }, cell))))
+      : [h('tr', { class: 'pf-v6-c-table__tr' }, h('td', { class: 'pf-v6-c-table__td app-empty', colSpan: cols.length }, typeof empty === 'function' ? empty() : empty))])));
   }
   el.draw = draw;
   draw();

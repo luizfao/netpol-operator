@@ -2,6 +2,16 @@
 
 O projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). Antes da 1.0, uma versão nova pode mudar campos do perfil; quando isso acontecer, estará descrito aqui.
 
+## Próxima versão
+
+### Interface
+
+- **Visão geral é a tela inicial do administrador.** Ela resume o cluster, lista o que precisa de atenção e diz o próximo passo: descobrir o tráfego, escolher os namespaces, conferir a simulação, aplicar, testar e acompanhar os bloqueios.
+- **Cada perfil tem uma página**, com a situação e o motivo em cada namespace, o que fazer em cada caso e o YAML. Ela se atualiza sozinha. O nome do perfil na lista abre essa página; para alterar, use **Editar perfil**.
+- **Namespaces** começa pelas aplicações; para ver os da plataforma, mude o tipo. Dá para selecionar todos os da lista de uma vez, e os selecionados ficam à vista, mesmo os que o filtro esconde.
+- Os filtros e a posição da lista continuam ao abrir um item e voltar.
+- Quem usa o teclado continua de onde estava ao trocar de tela, fechar uma janela ou remover uma regra.
+
 ## 0.7.0
 
 ### Perfil padrão

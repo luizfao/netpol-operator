@@ -1,21 +1,21 @@
 // Interface do netpol-operator. Sem dependências nem etapa de build.
 import {
   $, alert, api, button, card, check, columns, control, datalist, details, dialog, emptyState, errorState, field, footer, form, go, h, href,
-  label, labels, leave, link, menu, notice, page, resource, run, search, table, tabs, toolbar, yamlView,
+  keepFocus, label, labels, leave, link, menu, notice, page, removable, resource, run, search, table, tabs, toolbar, yamlView,
 } from './ui.js';
+import { DEFAULT_KEY, STATES, modeText, scope, stateLabel } from './status.js';
 import * as discovery from './discovery.js';
 import * as audit from './audit.js';
 import * as tests from './tests.js';
 import * as effectiveness from './effectiveness.js';
 import * as help from './help.js';
+import * as home from './home.js';
+import { viewProfile } from './profile.js';
 
 const state = { me: null, cluster: null, profiles: [], policies: [], selected: new Set(), edit: null, saved: null, draft: null };
-const DEFAULT_KEY = 'netpol.luizfao.github.io/profile';
 const NS_LABEL = 'kubernetes.io/metadata.name';
-const STATES = {
-  Applied: ['success', 'Aplicado'], DryRun: ['info', 'Simulação'], Blocked: ['warning', 'Bloqueado'],
-  NotFound: ['', 'Não existe'], Conflict: ['danger', 'Conflito'], Error: ['danger', 'Erro'],
-};
+// Os filtros ficam guardados enquanto a página está aberta, para quem abre um item e volta.
+const filters = { profiles: '', namespaces: '', type: 'app', policies: '', services: '' };
 
 // ---------------------------------------------------------------- regras
 
@@ -109,6 +109,7 @@ const loadAdmin = async () => {
 };
 const admin = () => state.me.admin;
 const SCREENS = {
+  home: { group: 'Início', title: 'Visão geral', show: admin, load: () => home.load(state.me), view: () => home.view(state.me) },
   profiles: { group: 'Políticas de rede', title: 'Perfis', show: admin, load: loadAdmin, view: viewProfiles },
   namespaces: { group: 'Políticas de rede', title: 'Namespaces', show: admin, load: loadAdmin, view: viewNamespaces },
   policies: { group: 'Políticas de rede', title: 'Policies em uso', show: () => true, load: async () => { state.policies = await api('GET', 'policies'); }, view: viewPolicies },
@@ -133,6 +134,8 @@ function drawNav(key) {
 }
 
 let opening = 0;
+let shown = null; // o endereço da tela aberta
+const scrolls = new Map(); // onde a pessoa estava em cada lista
 async function open() {
   const seq = ++opening;
   const [key = visible()[0][0], ...args] = route();
@@ -150,19 +153,24 @@ async function open() {
   leave();
   state.edit = null;
   document.title = `${screen.title} · Perfis de rede`;
-  drawNav(key);
+  keepFocus($('nav'), () => drawNav(key));
+  const from = shown;
+  const to = href(key, ...args);
+  if (from) scrolls.set(from, $('main').scrollTop);
+  shown = to;
   $('main').replaceChildren(...(content ?? screen.view(...args)));
-  $('main').scrollTop = 0;
+  // Quem volta de um item continua na altura da lista em que estava.
+  $('main').scrollTop = from?.startsWith(`${to}/`) || from === to ? scrolls.get(to) ?? 0 : 0;
+  if (from && !$('dialog').open) $('main').querySelector('h1')?.focus({ preventScroll: true });
 }
 
-const stateLabel = (st, text, title) => label(STATES[st]?.[0], text, title);
 const none = (text = '—') => h('span', { class: 'app-subtle' }, text);
 const notFound = (title, ...back) => page({ title }, emptyState('Não encontrado', 'O item não existe mais ou você não tem acesso a ele.', link('Voltar para a lista', ...back)));
 
 // openDraft abre no editor um perfil que ainda não foi gravado.
 function openDraft(profile) { state.draft = profile; go('profiles', '~new'); }
 
-function viewProfiles(name) {
+function viewProfiles(name, action) {
   if (name === '~new') {
     const { draft } = state;
     state.draft = null;
@@ -175,33 +183,33 @@ function viewProfiles(name) {
   }
   if (name) {
     const p = state.profiles.find((x) => x.metadata.name === name);
-    return p ? viewEditor(p) : notFound(name, 'profiles');
+    if (!p) return notFound(name, 'profiles');
+    return action === 'edit' ? viewEditor(p) : viewProfile(p, { effectiveness: state.me.effectiveness, remove: confirmDelete });
   }
   const create = button('Criar perfil', { variant: 'primary', onclick: () => go('profiles', '~new') });
   const description = 'Um perfil reúne NetworkPolicies e vale para os namespaces que você listar nele.';
   if (!state.profiles.length) return page({ title: 'Perfis', description }, emptyState('Nenhum perfil ainda', 'Crie o primeiro. Ele começa em simulação e não altera nada até você mandar aplicar.', create));
-  let filter = '';
   const list = table({
     label: 'Perfis',
     columns: [{ title: 'Nome', sort: (p) => p.metadata.name }, 'Vale para', { title: 'Policies', sort: (p) => p.spec.policies.length }, { title: 'Modo', sort: (p) => p.spec.mode ?? '' }, 'Situação nos namespaces', { title: '', narrow: true }],
-    items: () => state.profiles.filter((p) => p.metadata.name.includes(filter)),
+    items: () => state.profiles.filter((p) => p.metadata.name.includes(filters.profiles)),
     row: (p) => {
       const { spec } = p;
       const ns = p.status?.namespaces ?? [];
       return [
         [resource('NPP', link(p.metadata.name, 'profiles', p.metadata.name)), h('div', { class: 'app-subtle' }, spec.description)],
-        [spec.namespaces?.join(', '), spec.annotation && h('div', { class: 'app-subtle' }, 'anotação ', h('code', {}, `${spec.annotation.key || DEFAULT_KEY}=${spec.annotation.value || p.metadata.name}`)), !spec.namespaces?.length && !spec.annotation && none()],
+        scope(p) ?? none(),
         String(spec.policies.length),
-        spec.mode === 'DryRun' ? 'Simulação' : 'Aplicar',
+        modeText(p),
         ns.length ? labels(Object.entries(Object.groupBy(ns, (n) => n.state)).map(([s, l]) => stateLabel(s, `${STATES[s][1]}: ${l.length}`, l.map((n) => `${n.name}${n.message ? `: ${n.message}` : ''}`).join('\n')))) : none(),
         menu(`Ações de ${p.metadata.name}`, [
-          { text: 'Editar perfil', onclick: () => go('profiles', p.metadata.name) },
+          { text: 'Editar perfil', onclick: () => go('profiles', p.metadata.name, 'edit') },
           { text: 'Excluir perfil', danger: true, onclick: run(() => confirmDelete(p)) },
         ]),
       ];
     },
   });
-  return page({ title: 'Perfis', description, actions: create }, toolbar(search('Filtrar por nome', (v) => { filter = v; list.draw(); })), list);
+  return page({ title: 'Perfis', description, actions: create }, toolbar(search('Filtrar por nome', (v) => { filters.profiles = v; list.draw(); }, filters.profiles)), list);
 }
 
 // impactList diz quais namespaces mudam. Só aparecem as situações que ocorrem.
@@ -236,8 +244,13 @@ async function confirmDelete(p) {
 function viewNamespaces() {
   const byNs = {};
   for (const p of state.profiles) for (const n of p.status?.namespaces ?? []) (byNs[n.name] ??= []).push({ ...n, profile: p.metadata.name });
-  let filter = '';
-  const selected = h('span', { class: 'app-subtle' });
+  const existing = new Set(state.cluster.namespaces.map((n) => n.name));
+  for (const n of state.selected) if (!existing.has(n)) state.selected.delete(n); // excluído enquanto estava selecionado
+  const shownNow = () => state.cluster.namespaces.filter((n) => n.name.includes(filters.namespaces) && (filters.type === 'all' || n.system === (filters.type === 'system')));
+  const selection = h('section', { class: 'app-selection', 'aria-label': 'Namespaces selecionados' });
+  // Esta caixa vale só para as linhas que o filtro mostra.
+  const all = check(' ', { onchange: (e) => { for (const n of shownNow()) state.selected[e.target.checked ? 'add' : 'delete'](n.name); updateCount(); list.draw(); } });
+  const box = all.querySelector('input');
   const monitoring = state.me.effectiveness;
   // O botão liga o monitoramento e só passa a desligar quando todos os selecionados já o têm.
   const chosen = () => state.cluster.namespaces.filter((n) => state.selected.has(n.name));
@@ -248,23 +261,41 @@ function viewNamespaces() {
     await effectiveness.monitorAll(chosen().filter((n) => n.logging.enabled !== enabled), enabled, () => { state.selected.clear(); updateCount(); list.draw(); });
   }) });
   const updateCount = () => {
-    selected.textContent = `${state.selected.size} selecionado(s)`;
+    const rows = shownNow();
+    const marked = rows.filter((n) => state.selected.has(n.name)).length;
+    box.checked = rows.length > 0 && marked === rows.length;
+    box.indeterminate = marked > 0 && marked < rows.length;
+    box.disabled = !rows.length;
+    all.querySelector('label').textContent = rows.length === 1 ? 'Selecionar o da lista' : `Selecionar os ${rows.length} da lista`;
+    const { size } = state.selected;
+    const hidden = size - marked;
+    const unselect = (...gone) => () => { for (const n of gone) state.selected.delete(n); updateCount(); list.draw(); if (!state.selected.size) box.focus(); };
+    keepFocus(selection, () => selection.replaceChildren(
+      h('div', { class: 'app-actions' }, h('strong', { role: 'status' }, size === 1 ? '1 selecionado' : `${size} selecionados`),
+        hidden > 0 && h('span', { class: 'app-subtle' }, hidden === 1 ? '1 deles não aparece com este filtro' : `${hidden} deles não aparecem com este filtro`),
+        button('Limpar seleção', { variant: 'link', small: true, onclick: unselect(...state.selected) })),
+      h('ul', { class: 'app-labels', role: 'list' }, [...state.selected].sort().map((n) => h('li', {}, removable(n, `Retirar ${n} da seleção`, unselect(n)))))));
+    selection.hidden = !size;
     if (monitoring) monitor.querySelector('.pf-v6-c-button__text').textContent = allMonitored() ? 'Desativar monitoramento' : 'Ativar monitoramento';
   };
-  updateCount();
   const list = table({
     label: 'Namespaces',
     columns: [{ title: '', hidden: 'Seleção', narrow: true }, { title: 'Nome', sort: (n) => n.name }, { title: 'Tipo', sort: (n) => (n.system ? 1 : 0) },
       ...(monitoring ? [{ title: 'Monitoramento', sort: (n) => (n.logging.enabled ? 0 : 1) }] : []), 'Perfis'],
-    items: () => state.cluster.namespaces.filter((n) => n.name.includes(filter)),
+    items: shownNow,
+    empty: () => (filters.type === 'all' ? 'Nenhum namespace com este nome.' : `Nenhum namespace ${filters.type === 'app' ? 'de aplicação' : 'da plataforma'} com este nome. Mude o tipo para Todos para procurar nos outros.`),
     row: (n) => [
       check('', { 'aria-label': `Selecionar ${n.name}`, checked: state.selected.has(n.name), onchange: (e) => { state.selected[e.target.checked ? 'add' : 'delete'](n.name); updateCount(); } }),
       resource('NS', n.name),
-      n.system ? 'Sistema' : 'Aplicação',
+      n.system ? 'Plataforma' : 'Aplicação',
       ...(monitoring ? [n.logging.enabled ? label('success', 'Ativo') : none('Inativo')] : []),
       byNs[n.name]?.map((s) => h('div', { class: 'app-labels' }, link(s.profile, 'profiles', s.profile), stateLabel(s.state, STATES[s.state][1]), s.message && h('span', { class: 'app-subtle' }, s.message))) ?? none(),
     ],
   });
+  updateCount();
+  const filterBy = (key) => (v) => { filters[key] = v; list.draw(); updateCount(); };
+  const type = h('select', { 'aria-label': 'Tipo de namespace', onchange: (e) => filterBy('type')(e.target.value) },
+    [['app', 'Aplicações'], ['system', 'Plataforma'], ['all', 'Todos']].map(([v, t]) => h('option', { value: v, selected: v === filters.type }, t)));
   const select = h('select', { 'aria-label': 'Perfil' }, state.profiles.map((p) => h('option', {}, p.metadata.name)));
   const assign = (add) => async () => {
     const names = [...state.selected];
@@ -287,9 +318,9 @@ function viewNamespaces() {
       add && system.length ? [h('p', {}, `${system.join(', ')}: ao confirmar, ${system.length > 1 ? 'entram' : 'entra'} também na lista de namespaces de sistema liberados do perfil. Teste antes com o perfil em modo de simulação.`)] : []);
   };
   return page({ title: 'Namespaces', description: `Selecione namespaces para incluir na lista de um perfil ou retirar dela. Isso não altera os namespaces.${monitoring ? ' O monitoramento registra o que as policies bloqueiam e muda só uma anotação deles.' : ''}` },
-    toolbar(search('Filtrar por nome', (v) => { filter = v; list.draw(); }), control(select),
-      button('Aplicar perfil', { variant: 'primary', onclick: run(assign(true)) }), button('Retirar perfil', { onclick: run(assign(false)) }), monitoring && monitor, selected),
-    list);
+    toolbar(search('Filtrar por nome', filterBy('namespaces'), filters.namespaces), control(type), control(select),
+      button('Aplicar perfil', { variant: 'primary', onclick: run(assign(true)) }), button('Retirar perfil', { onclick: run(assign(false)) }), monitoring && monitor),
+    all, selection, list);
 }
 
 function viewPolicies(ns, name) {
@@ -304,26 +335,24 @@ function viewPolicies(ns, name) {
       ])),
       card('YAML', {}, yamlView(p.yaml)));
   }
-  let filter = '';
   const list = table({
     label: 'NetworkPolicies',
     columns: [{ title: 'Nome', sort: (p) => p.name }, { title: 'Namespace', sort: (p) => p.namespace }, { title: 'Origem', sort: (p) => p.profile ?? '' }],
-    items: () => state.policies.filter((p) => `${p.namespace}/${p.name}`.toLowerCase().includes(filter)),
+    items: () => state.policies.filter((p) => `${p.namespace}/${p.name}`.toLowerCase().includes(filters.policies)),
     row: (p) => [resource('NP', link(p.name, 'policies', p.namespace, p.name)), resource('NS', p.namespace), origin(p)],
     empty: 'Nenhuma NetworkPolicy nos namespaces a que você tem acesso.',
   });
   return page({ title: 'Policies em uso', description: 'As NetworkPolicies dos namespaces a que você tem acesso, criadas ou não pelo operador.' },
-    toolbar(search('Filtrar por namespace ou nome', (v) => { filter = v; list.draw(); })), list);
+    toolbar(search('Filtrar por namespace ou nome', (v) => { filters.policies = v; list.draw(); }, filters.policies)), list);
 }
 
 function viewCluster() {
   const f = state.cluster.facts;
   const show = (l) => (l?.length ? l.join(', ') : '—');
-  let filter = '';
   const services = table({
     label: 'Services',
     columns: [{ title: 'Nome', sort: (s) => s.name }, { title: 'Namespace', sort: (s) => s.namespace }, 'ClusterIP', 'Endpoints', 'Portas do pod', 'Endereço externo'],
-    items: () => state.cluster.services.filter((s) => `${s.namespace}/${s.name}`.includes(filter)),
+    items: () => state.cluster.services.filter((s) => `${s.namespace}/${s.name}`.includes(filters.services)),
     row: (s) => [resource('S', s.name), resource('NS', s.namespace), show(s.clusterIPs), show(s.endpoints), show(s.ports), show(s.externalIPs)],
   });
   return page({ title: 'Endereços e Services', description: 'O que o operador descobriu neste cluster e usa para calcular os IPs das policies.' },
@@ -334,7 +363,7 @@ function viewCluster() {
       ['Rotas: VIP', show(f.ingressVIPs)], ['Rotas: nome resolve para', show(f.appsResolved)], ['Publicação do router', f.routerPublish || '—'],
     ])),
     card('Nós', {}, table({ label: 'Nós', columns: [{ title: 'Nome', sort: (n) => n.name }, 'IPs', 'Papéis'], items: () => f.nodes, row: (n) => [resource('N', n.name), show([...n.ips, ...(n.externalIPs ?? [])]), show(n.roles)] })),
-    card('Services', {}, toolbar(search('Filtrar por namespace ou nome', (v) => { filter = v; services.draw(); })), services));
+    card('Services', {}, toolbar(search('Filtrar por namespace ou nome', (v) => { filters.services = v; services.draw(); }, filters.services)), services));
 }
 
 // ---------------------------------------------------------------- editor
@@ -357,7 +386,7 @@ function viewEditor(existing, draft = false) {
 }
 const snapshot = () => JSON.stringify(sortKeys(payload()));
 const unsaved = () => state.edit !== null && snapshot() !== state.saved;
-const redraw = () => { const y = $('main').scrollTop; $('main').replaceChildren(...drawEditor()); $('main').scrollTop = y; };
+const redraw = () => keepFocus($('main'), () => { const y = $('main').scrollTop; $('main').replaceChildren(...drawEditor()); $('main').scrollTop = y; });
 
 function drawEditor() {
   const p = state.edit;
@@ -407,13 +436,13 @@ function drawEditor() {
       const saved = await api('PUT', path, body);
       state.saved = snapshot();
       await new Promise((r) => setTimeout(r, 1000)); // tempo para o operador publicar o status
-      go('profiles');
+      go('profiles', saved.metadata.name);
       notice(`Perfil ${saved.metadata.name} salvo.${keptText(impact)}`);
     });
   };
   const noDNS = spec.policies.some((x) => x.spec.policyTypes?.includes('Egress'))
     && !spec.policies.some((x) => (x.spec.egress ?? []).some((r) => !r.ports || r.ports.some((q) => [53, 5353].includes(q.port))));
-  return page({ title: isNew ? 'Criar perfil' : p.metadata.name, badge: isNew ? undefined : 'NPP', breadcrumb: [['Perfis', 'profiles']] },
+  return page({ title: isNew ? 'Criar perfil' : `Editar ${p.metadata.name}`, badge: isNew ? undefined : 'NPP', breadcrumb: [['Perfis', 'profiles'], ...(isNew ? [] : [[p.metadata.name, 'profiles', p.metadata.name]])] },
     noDNS && alert('warning', 'Este perfil restringe a saída e não libera DNS', 'As aplicações deixariam de resolver nomes.'),
     h('div', { class: 'app-editor' },
       h('div', { class: 'app-stack' }, general, spec.policies.map((pol, i) => policyCard(pol, i, changed)),
@@ -422,7 +451,7 @@ function drawEditor() {
       h('aside', {}, card('Resultado em YAML', { actions: button('Editar YAML', { variant: 'link', small: true, onclick: run(editYAML) }) },
         tabs('Resultado', [['profile', 'Perfil'], ['preview', 'Policies neste cluster']], state.editView, (k) => { state.editView = k; redraw(); }), out))),
     footer(button(isNew ? 'Criar' : 'Salvar', { variant: 'primary', onclick: run(() => save(false)) }),
-      button('Validar', { onclick: run(() => save(true)) }), button('Cancelar', { variant: 'link', onclick: () => { notice(''); go('profiles'); } })));
+      button('Validar', { onclick: run(() => save(true)) }), button('Cancelar', { variant: 'link', onclick: () => { notice(''); go('profiles', ...(isNew ? [] : [p.metadata.name])); } })));
 }
 
 async function editYAML() {

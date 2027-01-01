@@ -75,7 +75,7 @@ oc get npp isolamento-padrao -o jsonpath='{.status.namespaces}'
 
 ## 4. Confira e aplique
 
-Abra a interface e veja, no perfil, a aba **Policies neste cluster**, com os IPs já calculados:
+Abra a interface e veja, na página do perfil, a situação em cada namespace e a aba **Policies neste cluster**, com os IPs já calculados:
 
 ```sh
 echo "https://$(oc -n netpol-operator-system get route netpol-operator-ui -o jsonpath='{.spec.host}')"

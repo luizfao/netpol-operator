@@ -28,3 +28,4 @@ Cada arquivo registra uma decisão, o motivo e o que se perde com ela. Para muda
 | [0022](0022-rede-do-operador.md) | O namespace do operador começa isolado | Aceita |
 | [0023](0023-conferir-antes-de-aplicar.md) | Mostrar o que muda antes de aplicar, e ajuda sem consultar a internet | Aceita |
 | [0024](0024-perfil-padrao.md) | A instalação já traz um perfil padrão | Aceita |
+| [0025](0025-testes-da-interface.md) | Testar a interface no navegador, com a API de verdade | Aceita |

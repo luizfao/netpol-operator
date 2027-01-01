@@ -32,6 +32,7 @@ Algumas ideias já foram avaliadas e recusadas, como usar Kyverno ([0001](docs/d
 
 ```sh
 make test     # gera os manifestos, formata e roda os testes com kube-apiserver e etcd reais
+make test-ui  # só se mudou a interface; precisa de Node.js e do Chromium (docs/interface.md#testar)
 make lint
 make vuln
 make bundle   # só se mudou config/, api/ ou o instalador
@@ -70,6 +71,7 @@ Não os edite à mão. O CI recusa o pull request se estiverem desatualizados.
 | Objeto novo em `config/` | Um componente em `internal/install/render.go` |
 | Permissão nova do operador | O motivo no pull request e, se amplia o que ele alcança, uma decisão |
 | Rota nova na interface | A consulta ao RBAC do usuário e um teste com um usuário sem permissão |
+| Tela ou comportamento da interface | Um teste em `test/ui` |
 | Porta nova | Autenticação e uma regra em `config/openshift/networkpolicy.yaml` |
 | Ação que altera o cluster | O registro com `audit.Recorder` |
 
