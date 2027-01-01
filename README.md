@@ -1,12 +1,12 @@
 # netpol-operator
 
-[![Versão](https://img.shields.io/github/v/release/luizfao/netpol-operator?include_prereleases&sort=semver&label=vers%C3%A3o)](https://github.com/luizfao/netpol-operator/releases)
-[![Imagem no ghcr.io](https://img.shields.io/badge/imagem-ghcr.io-blue)](https://github.com/luizfao/netpol-operator/pkgs/container/netpol-operator)
 [![Publicação da imagem](https://github.com/luizfao/netpol-operator/actions/workflows/image.yml/badge.svg)](https://github.com/luizfao/netpol-operator/actions/workflows/image.yml)
 [![Testes](https://github.com/luizfao/netpol-operator/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/luizfao/netpol-operator/actions/workflows/test.yml)
 [![Testes E2E](https://github.com/luizfao/netpol-operator/actions/workflows/test-e2e.yml/badge.svg?branch=main)](https://github.com/luizfao/netpol-operator/actions/workflows/test-e2e.yml)
 [![Lint](https://github.com/luizfao/netpol-operator/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/luizfao/netpol-operator/actions/workflows/lint.yml)
 [![Vulnerabilidades](https://github.com/luizfao/netpol-operator/actions/workflows/vulnerabilities.yml/badge.svg?branch=main)](https://github.com/luizfao/netpol-operator/actions/workflows/vulnerabilities.yml)
+[![Versão](https://img.shields.io/github/v/release/luizfao/netpol-operator?include_prereleases&sort=semver&label=vers%C3%A3o)](https://github.com/luizfao/netpol-operator/releases)
+[![Imagem no ghcr.io](https://img.shields.io/badge/imagem-ghcr.io-blue)](https://github.com/luizfao/netpol-operator/pkgs/container/netpol-operator)
 
 Operador para OpenShift que aplica NetworkPolicies a partir de perfis. O perfil reúne as policies e a lista de namespaces em que elas valem. O operador as cria, desfaz alterações manuais e as remove quando o namespace sai da lista. Os namespaces das aplicações não são alterados, a não ser que você ligue o monitoramento de bloqueios, que usa uma anotação.
 
