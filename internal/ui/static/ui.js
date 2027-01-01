@@ -117,7 +117,8 @@ let trigger = null; // o botão que iniciou a ação; travado, ele perde o foco
 export const run = (fn) => async (ev) => {
   const btn = ev?.currentTarget;
   const focused = btn && btn === document.activeElement;
-  if (btn) { btn.disabled = true; trigger = btn; }
+  if (btn) btn.disabled = true;
+  if (btn instanceof HTMLElement) trigger = btn; // hashchange chega aqui com a própria janela
   try { await fn(ev); } catch (e) { notice(e.message, true); } finally {
     if (btn) btn.disabled = false;
     if (focused && document.activeElement === document.body) btn.focus({ preventScroll: true });
@@ -189,7 +190,8 @@ export function dialog(title, body, action, fn, { danger = false, wide = false, 
   if (d.open) return;
   const active = document.activeElement;
   const restore = rememberFocus($('main'), active === document.body ? trigger : active);
-  d.addEventListener('close', () => { if (document.activeElement === document.body) restore(); }, { once: true });
+  // Ao fechar, o foco pode continuar em um botão da janela que já sumiu.
+  d.addEventListener('close', () => { const now = document.activeElement; if (now === document.body || d.contains(now)) restore(); }, { once: true });
   d.showModal();
 }
 

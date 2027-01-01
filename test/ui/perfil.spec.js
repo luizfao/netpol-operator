@@ -159,3 +159,12 @@ test('excluir mostra os namespaces que perdem as policies', async ({ page }) => 
   await at(page, 'Perfis');
   await expect(page.getByRole('link', { name: 'isolamento-loja' })).toHaveCount(0);
 });
+
+test('o aviso de sair sem salvar aparece mesmo sem nada em foco', async ({ page }) => {
+  await visit(page, 'profiles', 'Perfis');
+  await page.goto('/#/profiles/isolamento-loja/edit');
+  await page.getByLabel('Descrição').fill('Outra');
+  await page.evaluate(() => document.activeElement.blur());
+  await page.goBack();
+  await expect(modal(page)).toContainText('Sair sem salvar?');
+});
