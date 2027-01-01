@@ -2,6 +2,13 @@
 
 O projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). Antes da 1.0, uma versão nova pode mudar campos do perfil; quando isso acontecer, estará descrito aqui.
 
+## Próxima versão
+
+### Descoberta de tráfego
+
+- Quando um pod é criado ou apagado durante a coleta, os acessos que chegam só com o IP e já estão na lista com o nome do pod ficam em um resumo abaixo dela. Antes, cada um era mais uma linha, não exportável. As policies geradas não mudam.
+- O aviso de **sentido incerto** não afirma mais que a conexão já estava aberta quando a coleta começou: a coleta só não viu o início dela.
+
 ## 0.7.0
 
 ### Perfil padrão
