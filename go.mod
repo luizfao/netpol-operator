@@ -4,7 +4,7 @@ go 1.26.12
 
 require (
 	github.com/onsi/ginkgo/v2 v2.40.1
-	github.com/onsi/gomega v1.47.3
+	github.com/onsi/gomega v1.47.7
 	go.opentelemetry.io/proto/otlp v1.12.0
 	google.golang.org/protobuf v1.36.12
 	k8s.io/api v0.37.0
