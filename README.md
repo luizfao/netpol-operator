@@ -1,8 +1,25 @@
 # netpol-operator
 
+[![Publicação da imagem](https://github.com/luizfao/netpol-operator/actions/workflows/image.yml/badge.svg)](https://github.com/luizfao/netpol-operator/actions/workflows/image.yml)
+[![Testes](https://github.com/luizfao/netpol-operator/actions/workflows/test.yml/badge.svg?branch=main)](https://github.com/luizfao/netpol-operator/actions/workflows/test.yml)
+[![Testes E2E](https://github.com/luizfao/netpol-operator/actions/workflows/test-e2e.yml/badge.svg?branch=main)](https://github.com/luizfao/netpol-operator/actions/workflows/test-e2e.yml)
+[![Lint](https://github.com/luizfao/netpol-operator/actions/workflows/lint.yml/badge.svg?branch=main)](https://github.com/luizfao/netpol-operator/actions/workflows/lint.yml)
+[![Vulnerabilidades](https://github.com/luizfao/netpol-operator/actions/workflows/vulnerabilities.yml/badge.svg?branch=main)](https://github.com/luizfao/netpol-operator/actions/workflows/vulnerabilities.yml)
+[![Versão](https://img.shields.io/github/v/release/luizfao/netpol-operator?include_prereleases&sort=semver&label=vers%C3%A3o)](https://github.com/luizfao/netpol-operator/releases)
+[![Imagem no ghcr.io](https://img.shields.io/badge/imagem-ghcr.io-blue)](https://github.com/luizfao/netpol-operator/pkgs/container/netpol-operator)
+
 Operador para OpenShift que aplica NetworkPolicies a partir de perfis. O perfil reúne as policies e a lista de namespaces em que elas valem. O operador as cria, desfaz alterações manuais e as remove quando o namespace sai da lista. Os namespaces das aplicações não são alterados, a não ser que você ligue o monitoramento de bloqueios, que usa uma anotação.
 
 ![Animação em sete passos: a descoberta sugere um perfil, o administrador confere e aplica, o operador cria as NetworkPolicies nos namespaces do perfil, o tráfego não liberado é bloqueado, uma alteração feita por fora é desfeita, um teste confere o resultado, e a efetividade e a auditoria mostram o que aconteceu.](docs/imagens/visao-geral.svg)
+
+## O que ele faz
+
+- **Já vem com um exemplo pronto.** O perfil [`isolamento-padrao`](docs/uso.md#o-perfil-padrão) protege a entrada e a saída de rede. Escolha os namespaces, confira a simulação e aplique.
+- **Cria NetworkPolicies sem complicação.** Use a interface web ou um YAML (CRD) para proteger um ou vários namespaces de uma vez. As redes e os IPs do cluster são [descobertos automaticamente](docs/configuracao.md#de-onde-vêm-os-ips).
+- **Testa se a proteção funciona.** Nos namespaces que você escolher, [conexões reais](docs/uso.md#testar-as-policies) mostram se o tráfego segue as policies aplicadas.
+- **Descobre o tráfego e sugere policies.** Ele [observa com quem a aplicação se comunica](docs/descoberta.md) e monta um perfil para você revisar. Este recurso é opcional e usa o operador Network Observability, da Red Hat.
+- **Registra o que foi feito.** A [auditoria](docs/auditoria.md) guarda quem alterou o quê e quando, pela interface, por `oc` ou pelo próprio operador.
+- **Mostra o resultado em um painel.** Veja [quanto do cluster está protegido](docs/efetividade.md), o que foi bloqueado e o que mudou desde a instalação.
 
 ## Instalar
 
@@ -92,17 +109,6 @@ spec:
     clusterEgress:
     - type: ExternalNetworks   # 0.0.0.0/0 menos pods, Services, nós e API deste cluster
 ```
-
-O que ele faz além de copiar policies:
-
-- **Descobre os IPs do cluster.** O mesmo perfil serve em qualquer cluster, e as regras se atualizam quando os nós mudam.
-- **Tem interface web.** Ela monta regras a partir dos Services e namespaces existentes e mostra o resultado antes de aplicar.
-- **Protege os namespaces de sistema.** Um `openshift-*` só recebe policies se o perfil o liberar pelo nome.
-- **Não aplica pela metade.** Se uma policy do perfil for inválida, nada muda no namespace.
-- **Audita.** Registra quem alterou o quê, pela interface, por `oc` ou pelo próprio operador, e exporta para investigação.
-- **Testa o que aplicou.** Conexões reais mostram se o tráfego segue as policies em vigor.
-- **Mede a efetividade.** Um painel mostra quanto do cluster está protegido, o que foi bloqueado e o que mudou desde a instalação.
-- **Controla quem altera.** Só administradores mudam NetworkPolicies; os demais usuários veem as dos seus namespaces.
 
 ## Documentação
 
