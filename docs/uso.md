@@ -173,7 +173,7 @@ Em **Namespaces**, selecione os namespaces e clique em **Ativar monitoramento**,
 - **Próximos passos**: o caminho da descoberta do tráfego ao acompanhamento dos bloqueios, com o que já foi feito.
 - **Precisa de atenção**: perfis com namespaces sem as policies, o último teste de um namespace com divergência e avisos sobre os endereços do cluster.
 
-Quem não administra os perfis começa por **Policies em uso**, com as dos namespaces a que tem acesso.
+Quem não administra os perfis começa por **Policies em uso**, com as dos namespaces a que tem acesso. A lista mostra as das aplicações; mude o tipo para ver também as da plataforma.
 
 ## Ajuda e versão instalada
 

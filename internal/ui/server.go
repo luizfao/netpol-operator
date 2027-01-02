@@ -248,6 +248,8 @@ func (s *Server) me(r *http.Request, u *authnv1.UserInfo) (any, error) {
 type PolicyView struct {
 	Namespace string `json:"namespace"`
 	Name      string `json:"name"`
+	// System diz se o namespace é da plataforma.
+	System bool `json:"system"`
 	// Profile é vazio quando a policy não foi criada pelo operador.
 	Profile string `json:"profile,omitempty"`
 	YAML    string `json:"yaml"`
@@ -290,7 +292,7 @@ func (s *Server) listPolicies(r *http.Request, u *authnv1.UserInfo) (any, error)
 		if err != nil {
 			return nil, err
 		}
-		v := PolicyView{Namespace: np.Namespace, Name: np.Name, YAML: doc}
+		v := PolicyView{Namespace: np.Namespace, Name: np.Name, System: profile.IsSystem(np.Namespace, s.OperatorNamespace), YAML: doc}
 		if np.Labels[profile.LabelManagedBy] == profile.ManagerName {
 			v.Profile = np.Labels[profile.LabelProfile]
 		}

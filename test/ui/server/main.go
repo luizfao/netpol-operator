@@ -146,6 +146,8 @@ func inUse() []client.Object {
 			&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Namespace: ns, Name: "app-1", Labels: map[string]string{"app": "app"}},
 				Spec: corev1.PodSpec{NodeName: "no-1"}, Status: corev1.PodStatus{Phase: corev1.PodRunning, PodIP: "10.128.0.7"}})
 	}
+	out = append(out, &networkingv1.NetworkPolicy{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "openshift-dns", Name: "plataforma"}, Spec: spec})
 	done := metav1.NewTime(time.Now().Add(-time.Hour).Truncate(time.Second))
 	return append(out, &v1alpha1.NetworkPolicyTest{
 		ObjectMeta: metav1.ObjectMeta{Namespace: "loja-banco", Name: "teste-1", CreationTimestamp: done},

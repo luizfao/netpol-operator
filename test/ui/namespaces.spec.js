@@ -91,3 +91,12 @@ test('esquece o selecionado que foi excluído do cluster', async ({ page }) => {
   await visit(page, 'namespaces', 'Namespaces');
   await expect(selection(page).getByRole('listitem')).toHaveText(['rh-portal']);
 });
+
+test('o perfil e os botões ficam abaixo dos filtros', async ({ page }) => {
+  const top = async (l) => (await l.boundingBox()).y;
+  const filters = await top(filter(page));
+  for (const l of [page.getByLabel('Perfil', { exact: true }), button(page, 'Aplicar perfil'), button(page, 'Retirar perfil')]) {
+    expect(await top(l)).toBeGreaterThan(filters + 20);
+  }
+  expect(Math.abs(await top(page.getByLabel('Tipo de namespace')) - filters)).toBeLessThan(10);
+});

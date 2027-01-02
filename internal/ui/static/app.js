@@ -15,7 +15,12 @@ import { viewProfile } from './profile.js';
 const state = { me: null, cluster: null, profiles: [], policies: [], selected: new Set(), edit: null, saved: null, draft: null };
 const NS_LABEL = 'kubernetes.io/metadata.name';
 // Os filtros ficam guardados enquanto a página está aberta, para quem abre um item e volta.
-const filters = { profiles: '', namespaces: '', type: 'app', policies: '', services: '' };
+const filters = { profiles: '', namespaces: '', type: 'app', policies: '', policiesType: 'app', services: '' };
+// typeFilter escolhe entre os namespaces de aplicação e os da plataforma. key é o filtro em que ele guarda a escolha.
+const TYPES = [['app', 'Aplicações'], ['system', 'Plataforma'], ['all', 'Todos']];
+const typeFilter = (key, onchange) => control(h('select', { 'aria-label': 'Tipo de namespace', onchange: (e) => { filters[key] = e.target.value; onchange(); } },
+  TYPES.map(([v, t]) => h('option', { value: v, selected: v === filters[key] }, t))));
+const ofType = (key, system) => filters[key] === 'all' || system === (filters[key] === 'system');
 
 // ---------------------------------------------------------------- regras
 
@@ -246,7 +251,7 @@ function viewNamespaces() {
   for (const p of state.profiles) for (const n of p.status?.namespaces ?? []) (byNs[n.name] ??= []).push({ ...n, profile: p.metadata.name });
   const existing = new Set(state.cluster.namespaces.map((n) => n.name));
   for (const n of state.selected) if (!existing.has(n)) state.selected.delete(n); // excluído enquanto estava selecionado
-  const shownNow = () => state.cluster.namespaces.filter((n) => n.name.includes(filters.namespaces) && (filters.type === 'all' || n.system === (filters.type === 'system')));
+  const shownNow = () => state.cluster.namespaces.filter((n) => n.name.includes(filters.namespaces) && ofType('type', n.system));
   const selection = h('section', { class: 'app-selection', 'aria-label': 'Namespaces selecionados' });
   // Esta caixa vale só para as linhas que o filtro mostra.
   const all = check(' ', { onchange: (e) => { for (const n of shownNow()) state.selected[e.target.checked ? 'add' : 'delete'](n.name); updateCount(); list.draw(); } });
@@ -293,9 +298,7 @@ function viewNamespaces() {
     ],
   });
   updateCount();
-  const filterBy = (key) => (v) => { filters[key] = v; list.draw(); updateCount(); };
-  const type = h('select', { 'aria-label': 'Tipo de namespace', onchange: (e) => filterBy('type')(e.target.value) },
-    [['app', 'Aplicações'], ['system', 'Plataforma'], ['all', 'Todos']].map(([v, t]) => h('option', { value: v, selected: v === filters.type }, t)));
+  const filtered = () => { list.draw(); updateCount(); };
   const select = h('select', { 'aria-label': 'Perfil' }, state.profiles.map((p) => h('option', {}, p.metadata.name)));
   const assign = (add) => async () => {
     const names = [...state.selected];
@@ -318,8 +321,8 @@ function viewNamespaces() {
       add && system.length ? [h('p', {}, `${system.join(', ')}: ao confirmar, ${system.length > 1 ? 'entram' : 'entra'} também na lista de namespaces de sistema liberados do perfil. Teste antes com o perfil em modo de simulação.`)] : []);
   };
   return page({ title: 'Namespaces', description: `Selecione namespaces para incluir na lista de um perfil ou retirar dela. Isso não altera os namespaces.${monitoring ? ' O monitoramento registra o que as policies bloqueiam e muda só uma anotação deles.' : ''}` },
-    toolbar(search('Filtrar por nome', filterBy('namespaces'), filters.namespaces), control(type), control(select),
-      button('Aplicar perfil', { variant: 'primary', onclick: run(assign(true)) }), button('Retirar perfil', { onclick: run(assign(false)) }), monitoring && monitor),
+    toolbar(search('Filtrar por nome', (v) => { filters.namespaces = v; filtered(); }, filters.namespaces), typeFilter('type', filtered)),
+    toolbar(control(select), button('Aplicar perfil', { variant: 'primary', onclick: run(assign(true)) }), button('Retirar perfil', { onclick: run(assign(false)) }), monitoring && monitor),
     all, selection, list);
 }
 
@@ -338,12 +341,13 @@ function viewPolicies(ns, name) {
   const list = table({
     label: 'NetworkPolicies',
     columns: [{ title: 'Nome', sort: (p) => p.name }, { title: 'Namespace', sort: (p) => p.namespace }, { title: 'Origem', sort: (p) => p.profile ?? '' }],
-    items: () => state.policies.filter((p) => `${p.namespace}/${p.name}`.toLowerCase().includes(filters.policies)),
+    items: () => state.policies.filter((p) => `${p.namespace}/${p.name}`.toLowerCase().includes(filters.policies) && ofType('policiesType', p.system)),
     row: (p) => [resource('NP', link(p.name, 'policies', p.namespace, p.name)), resource('NS', p.namespace), origin(p)],
-    empty: 'Nenhuma NetworkPolicy nos namespaces a que você tem acesso.',
+    empty: () => (!state.policies.length ? 'Nenhuma NetworkPolicy nos namespaces a que você tem acesso.'
+      : filters.policiesType === 'all' ? 'Nenhuma NetworkPolicy com este filtro.' : 'Nenhuma NetworkPolicy com estes filtros. Mude o tipo para Todos para procurar nas outras.'),
   });
   return page({ title: 'Policies em uso', description: 'As NetworkPolicies dos namespaces a que você tem acesso, criadas ou não pelo operador.' },
-    toolbar(search('Filtrar por namespace ou nome', (v) => { filters.policies = v; list.draw(); }, filters.policies)), list);
+    toolbar(search('Filtrar por namespace ou nome', (v) => { filters.policies = v; list.draw(); }, filters.policies), typeFilter('policiesType', () => list.draw())), list);
 }
 
 function viewCluster() {
