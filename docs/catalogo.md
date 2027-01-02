@@ -3,7 +3,7 @@
 Instala o operador pelo console do OpenShift, com as opções em um formulário. Para fazer tudo por `oc`, siga [o README](../README.md#instalar).
 
 > [!NOTE]
-> Testado no OpenShift 4.20.49 com a versão 0.5.2: instalar, atualizar, remover e instalar de novo, por `oc`. O formulário do console ainda não foi testado. Use primeiro em um cluster de teste.
+> Testado no OpenShift 4.20.49 com a versão 0.5.2: instalar, atualizar, remover e instalar de novo, por `oc`. No 4.22.20, com versões de teste da 0.8.0: instalar pelo formulário do console e atualizar. Use primeiro em um cluster de teste.
 
 ## Antes de começar
 

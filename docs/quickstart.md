@@ -18,7 +18,7 @@ Este guia instala por manifestos, a partir de uma cópia do repositório. Serve 
 ## 1. Instale
 
 ```sh
-export IMG=ghcr.io/luizfao/netpol-operator:v0.7.0
+export IMG=ghcr.io/luizfao/netpol-operator:v0.8.0
 make deploy-openshift IMG=$IMG KUBECTL=oc
 oc -n netpol-operator-system rollout status deployment/netpol-operator-controller-manager
 ```
@@ -33,7 +33,7 @@ Se você está atualizando uma instalação sem volume, este passo cria um. Os r
 Só é necessário se o cluster não alcança o `ghcr.io` ou se você mudou o código. Precisa de Podman ou Docker e de um registry de onde o cluster possa baixar a imagem. O Go não é necessário: a compilação ocorre dentro do container.
 
 ```sh
-export IMG=quay.io/SEU_USUARIO/netpol-operator:v0.7.0
+export IMG=quay.io/SEU_USUARIO/netpol-operator:v0.8.0
 make docker-build docker-push IMG=$IMG CONTAINER_TOOL=podman
 make deploy-openshift IMG=$IMG KUBECTL=oc
 ```
@@ -75,7 +75,7 @@ oc get npp isolamento-padrao -o jsonpath='{.status.namespaces}'
 
 ## 4. Confira e aplique
 
-Abra a interface e veja, no perfil, a aba **Policies neste cluster**, com os IPs já calculados:
+Abra a interface e veja, na página do perfil, a situação em cada namespace e a aba **Policies neste cluster**, com os IPs já calculados:
 
 ```sh
 echo "https://$(oc -n netpol-operator-system get route netpol-operator-ui -o jsonpath='{.spec.host}')"

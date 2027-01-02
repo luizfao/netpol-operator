@@ -55,6 +55,8 @@ type Row struct {
 	Problem string `json:"problem,omitempty"`
 	// Suggested diz se a conexão vem marcada para a exportação.
 	Suggested bool `json:"suggested"`
+	// Repeats é a linha que já mostra este acesso com o nome do pod, quando aqui ele chegou só com o IP.
+	Repeats string `json:"repeats,omitempty"`
 
 	addrs []string // IPs a liberar, no lugar dos labels
 	port  int32    // porta do pod
@@ -113,6 +115,7 @@ func (c *Collection) View(facts *cluster.Facts) *View {
 			v.Rows = append(v.Rows, r)
 		}
 	}
+	markRepeats(v.Rows)
 	slices.SortFunc(v.Rows, func(a, b Row) int {
 		return cmp.Or(cmp.Compare(a.Direction, b.Direction), cmp.Compare(a.Local.key(), b.Local.key()),
 			cmp.Compare(a.Class, b.Class), cmp.Compare(a.Peer.key(), b.Peer.key()), cmp.Compare(a.ID, b.ID))
@@ -124,6 +127,46 @@ func (c *Collection) View(facts *cluster.Facts) *View {
 	}
 	slices.Sort(v.UnmatchedNames)
 	return v
+}
+
+// markRepeats acha as linhas que repetem um acesso já marcado. Quando um pod é criado ou apagado, parte
+// do tráfego dele chega só com o IP. Nada passa de uma linha para a outra: o cluster pode dar o mesmo
+// IP a outro pod, e o perfil liberaria um acesso que não é dele.
+func markRepeats(rows []Row) {
+	type access struct {
+		dir   Direction
+		local Workload
+		proto corev1.Protocol
+		port  int32
+		ip    string
+	}
+	known := map[access]string{}
+	for i := range rows {
+		if r := &rows[i]; r.Class == ClassPod && r.Peer.Kind != kindService && r.Suggested {
+			for _, ip := range r.IPs {
+				known[access{r.Direction, r.Local, r.Protocol, r.Port, ip}] = r.ID
+			}
+		}
+	}
+	for i := range rows {
+		r := &rows[i]
+		if r.Class != ClassUnknown {
+			continue
+		}
+		id := known[access{r.Direction, r.Local, r.Protocol, r.Port, r.Peer.Name}]
+		if id == "" && r.Guess != nil {
+			// O sentido pode estar trocado: sem o pod, não se sabe mais que a porta dele é de servidor.
+			dir, port := Egress, r.Guess.Peer.Port()
+			if r.Direction == Egress {
+				dir, port = Ingress, r.Guess.Local.Port()
+			}
+			id = known[access{dir, r.Local, r.Protocol, int32(port), r.Peer.Name}]
+		}
+		if id != "" {
+			r.Repeats = id
+			r.Problem = "O pod deste IP foi criado ou apagado durante a coleta, e este acesso já aparece com o nome dele."
+		}
+	}
 }
 
 func (c *Collection) labels(w Workload) map[string]string {
@@ -238,13 +281,13 @@ func (c *Collection) Profile(facts *cluster.Facts, ids []string) (p *v1alpha1.Ne
 	unsure := 0
 	for _, r := range c.View(facts).Rows {
 		rows[r.ID] = r
-		if r.Guess != nil {
+		if r.Guess != nil && r.Problem == "" {
 			unsure++
 		}
 	}
 	if unsure > 0 {
-		notes = append(notes, fmt.Sprintf("Não se sabe quem iniciou %d das conexões, que já estavam abertas quando a coleta "+
-			"começou. Elas vêm desmarcadas. Para esclarecer, continue a coleta e espere conexões novas, ou reinicie os pods.", unsure))
+		notes = append(notes, fmt.Sprintf("Não se sabe quem iniciou %d das conexões, porque a coleta não viu o início delas. "+
+			"Elas vêm desmarcadas. Para esclarecer, continue a coleta e espere conexões novas. Se elas não vierem, reinicie os pods.", unsure))
 	}
 	groups := map[string]*v1alpha1.PolicyTemplate{}
 	names := map[string]Workload{}

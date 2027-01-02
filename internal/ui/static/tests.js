@@ -6,6 +6,7 @@ import {
 
 let tests = [];
 let namespaces = [];
+let filter = ''; // guardado para quem abre um teste e volta
 export const load = async () => {
   const [list, cluster] = await Promise.all([api('GET', 'tests'), api('GET', 'cluster')]);
   tests = list;
@@ -84,7 +85,6 @@ export function view(ns, name) {
   const start = button('Testar um namespace', { variant: 'primary', onclick: () => create() });
   const description = 'Conexões reais mostram se o tráfego segue as NetworkPolicies em vigor, criadas ou não por um perfil.';
   if (!tests.length) return page({ title: 'Testes', description }, emptyState('Nenhum teste ainda', 'Escolha um namespace para conferir o que entra e o que sai dele.', start));
-  let filter = '';
   const list = table({
     label: 'Testes',
     columns: [{ title: 'Namespace', sort: (t) => t.metadata.namespace }, { title: 'Início', sort: (t) => t.metadata.creationTimestamp }, 'Pedido por', 'Resultado', { title: '', narrow: true }],
@@ -96,7 +96,7 @@ export function view(ns, name) {
     ],
   });
   poll(() => list.draw());
-  return page({ title: 'Testes', description, actions: start }, toolbar(search('Filtrar por namespace', (v) => { filter = v; list.draw(); })), list);
+  return page({ title: 'Testes', description, actions: start }, toolbar(search('Filtrar por namespace', (v) => { filter = v; list.draw(); }, filter)), list);
 }
 
 function remove(t) {

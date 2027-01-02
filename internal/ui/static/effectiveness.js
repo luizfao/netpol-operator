@@ -1,6 +1,6 @@
 // Painel de efetividade: cobertura das policies, bloqueios registrados pelo OVN e desvios desfeitos.
 import {
-  alert, api, card, check, control, dialog, emptyState, go, h, icon, label, link, notice, onLeave, page, resource, run, search,
+  alert, api, card, check, control, dialog, emptyState, go, h, icon, keepFocus, label, link, notice, onLeave, page, resource, run, search,
   switcher, table, tabs, toolbar,
 } from './ui.js';
 
@@ -68,12 +68,12 @@ export const view = (admin, ns) => (ns ? viewNamespace(admin, ns) : viewPanel())
 
 // ---------------------------------------------------------------- painel
 
-const meter = (value, name) => {
+export const meter = (value, name) => {
   const bar = h('div', { class: 'pf-v6-c-progress__indicator' });
   bar.style.width = `${value}%`;
   return h('div', { class: 'pf-v6-c-progress pf-m-sm pf-m-singleline' }, h('div', { class: 'pf-v6-c-progress__bar', role: 'progressbar', 'aria-label': name, 'aria-valuemin': '0', 'aria-valuemax': '100', 'aria-valuenow': String(value) }, bar));
 };
-const tile = (name, value, ...body) => h('div', { class: 'pf-v6-c-card app-tile' }, h('div', { class: 'pf-v6-c-card__body' },
+export const tile = (name, value, ...body) => h('div', { class: 'pf-v6-c-card app-tile' }, h('div', { class: 'pf-v6-c-card__body' },
   h('h2', { class: 'app-tile-name' }, name), h('div', { class: 'app-tile-value' }, value), body));
 
 function coverageTile(name, key, action) {
@@ -265,15 +265,15 @@ function viewNamespace(admin, ns) {
     await run(() => setMonitoring(detail, logging(), (saved) => { detail.logging = saved; draw(); }))(e);
   };
   const views = h('div');
-  const drawTabs = () => views.replaceChildren(tabs('Conexões', [['blocked', `Bloqueadas (${number(detail.view.blocked)})`], ['allowed', `Liberadas (${number(detail.view.allowed)})`]], show, (k) => { show = k; drawTabs(); list.draw(); }));
+  const drawTabs = () => keepFocus(views, () => views.replaceChildren(tabs('Conexões', [['blocked', `Bloqueadas (${number(detail.view.blocked)})`], ['allowed', `Liberadas (${number(detail.view.allowed)})`]], show, (k) => { show = k; drawTabs(); list.draw(); })));
   const empty = h('div');
   const connections = card('Conexões registradas', {}, h('p', { class: 'app-subtle' }, 'Se um bloqueio era de um acesso legítimo, libere-o no perfil ou na policy do namespace. Se você não reconhece a origem, investigue: a policy conteve a tentativa.'),
     views, toolbar(search('Filtrar por nome, IP ou porta', (v) => { text = v; list.draw(); })), list);
   function draw() {
     const { logging, policies, view: v, source } = detail;
-    switches.replaceChildren(
+    keepFocus(switches, () => switches.replaceChildren(
       switcher('Monitorar bloqueios', { checked: logging.enabled, onchange: change(() => ({ enabled: !detail.logging.enabled, allowed: detail.logging.allowed })) }),
-      ...(logging.enabled ? [check('Registrar também o que é liberado', { checked: logging.allowed, onchange: change(() => ({ enabled: true, allowed: !detail.logging.allowed })) })] : []));
+      ...(logging.enabled ? [check('Registrar também o que é liberado', { checked: logging.allowed, onchange: change(() => ({ enabled: true, allowed: !detail.logging.allowed })) })] : [])));
     status.replaceChildren(...[
       logging.invalid && alert('danger', 'A anotação deste namespace é inválida', 'O OVN a ignora, total ou parcialmente. Desligue e ligue o monitoramento para corrigi-la.'),
       sourceAlert(source, logging.enabled),

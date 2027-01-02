@@ -10,7 +10,7 @@ Registra com quem um namespace se comunica e gera um perfil que bloqueia todo o 
 - [Resolver problemas](#resolver-problemas)
 
 > [!NOTE]
-> Testada em 2026-12-27 no OpenShift 4.20.49, com o Network Observability 2.0.1: coleta, geração das policies e aplicação em um namespace de teste.
+> Testada em 2026-12-27 no OpenShift 4.20.49, com o Network Observability 2.0.1: coleta, geração das policies e aplicação em um namespace de teste. Repetida em 2027-01-01 no 4.22.20, com uma versão de teste da 0.8.0 e as aplicações reiniciadas durante a coleta.
 
 ## Instalar
 
@@ -140,7 +140,8 @@ A coleta fica guardada até alguém apagá-la. Se o namespace for excluído e re
 ## Gerar as policies
 
 1. Confira as conexões marcadas. As que ficaram **sem resposta** vêm desmarcadas: o destino recusou, ou algo já as bloqueava.
-   As de **sentido incerto** também vêm desmarcadas: já estavam abertas quando a coleta começou, e não se sabe quem as iniciou. Continue a coleta e espere conexões novas, ou reinicie os pods.
+   As de **sentido incerto** também vêm desmarcadas: a coleta não viu o início delas, e não se sabe quem as iniciou. Continue a coleta e espere conexões novas. Se elas não vierem, reinicie os pods.
+   Os **acessos repetidos, sem o nome do pod**, ficam fora da lista, em um resumo abaixo dela. Aparecem quando um pod é criado ou apagado durante a coleta, e não exigem nada: o mesmo acesso já está na lista.
 2. Clique em **Gerar policies** e leia os avisos.
 3. **Abrir como perfil** leva o resultado ao editor. O perfil começa em simulação. Quem não edita perfis copia o YAML e aplica com `oc`.
 4. Salve, confira o status e mude o modo para **Aplicar**.
@@ -201,7 +202,7 @@ Cada namespace guarda até 5.000 conexões e 2.000 nomes. Todas as coletas junta
 | Erro de certificado | O ConfigMap `netpol-operator-ca`, que precisa ter a chave `service-ca.crt` |
 | `context deadline exceeded` nos logs do `flowlogs-pipeline` | `networkPolicy.additionalNamespaces` no `FlowCollector` |
 | Nenhum nome DNS | `DNSTracking` em `spec.agent.ebpf.features` |
-| "IP interno do cluster sem pod ou Service conhecido" | O pod já não existia quando o tráfego foi lido. Espere a conexão se repetir ou inclua a regra à mão. |
+| "IP interno do cluster sem pod ou Service conhecido" | O pod não existia quando o tráfego foi lido, e a coleta não tem o mesmo acesso com o nome dele. Espere a conexão se repetir ou inclua a regra à mão. |
 | O operador não inicia depois de ligar a descoberta | O Secret do token existe e tem ao menos 32 caracteres |
 
 Para trocar o token, apague o Secret, rode `make deploy-openshift-discovery` e atualize o `FlowCollector`. O operador lê o novo valor sem reiniciar.

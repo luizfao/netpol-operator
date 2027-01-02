@@ -11,6 +11,10 @@ updates:
     directories: [/, /catalog]
     schedule:
       interval: weekly
+  - package-ecosystem: npm
+    directory: /test/ui
+    schedule:
+      interval: weekly
   - package-ecosystem: github-actions
     directory: /
     schedule:

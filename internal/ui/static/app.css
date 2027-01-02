@@ -83,3 +83,16 @@
 .app-key-blocked::before { background: var(--app-blocked); } .app-key-allowed::before { background: var(--app-allowed); }
 .app-links { list-style: none; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(22rem, 100%), 1fr)); gap: var(--pf-t--global--spacer--md) var(--pf-t--global--spacer--lg); }
 .app-impact ul { list-style: none; column-gap: var(--pf-t--global--spacer--md); max-height: 12rem; overflow: auto; }
+h1:focus { outline: none; }
+.app-selection { padding: var(--pf-t--global--spacer--sm) var(--pf-t--global--spacer--md); border: 1px solid var(--pf-t--global--border--color--default); border-radius: var(--pf-t--global--border--radius--small); }
+.app-selection ul { list-style: none; max-height: 8rem; overflow: auto; }
+
+/* Visão geral */
+.app-home { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(24rem, 100%), 1fr)); gap: var(--pf-t--global--spacer--md); align-items: start; }
+.app-steps { display: grid; gap: var(--pf-t--global--spacer--md); padding-inline-start: var(--pf-t--global--spacer--lg); list-style: decimal; }
+.app-steps > li::marker { font-weight: var(--pf-t--global--font--weight--body--bold); }
+
+/* O ícone de ordenar não invade a coluna ao lado quando a última tem um texto longo. */
+.app-table th.pf-v6-c-table__sort { max-width: none; }
+.app-rules .app-labels { margin-block-start: var(--pf-t--global--spacer--xs); }
+.app-rules .app-resource { margin-inline-end: var(--pf-t--global--spacer--xs); }

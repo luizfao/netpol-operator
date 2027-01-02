@@ -53,7 +53,11 @@ O `*` vale em qualquer posição e substitui qualquer trecho do nome. Se vier no
 
 `"*"` sozinho vale para todos os namespaces que não são de sistema. Um nome que ainda não existe aparece como `NotFound` e recebe as policies assim que for criado.
 
-Na interface, a tela **Namespaces** inclui ou retira vários de uma vez da lista do perfil. Ela também mostra o que muda antes de gravar.
+Na interface, a tela **Namespaces** inclui ou retira vários de uma vez da lista do perfil, e mostra o que muda antes de gravar:
+
+- Ela começa pelas aplicações. Mude o tipo para **Plataforma** ou **Todos** para ver os namespaces de sistema.
+- **Selecionar os … da lista** marca só os que o filtro mostra.
+- Os selecionados aparecem acima da lista. **A ação vale para todos eles**, inclusive os que o filtro atual esconde.
 
 Um namespace pode estar em vários perfis. NetworkPolicies se somam: o que um perfil libera, outro não consegue fechar.
 
@@ -162,13 +166,22 @@ A entrada vinda do router e do monitoramento não é testada. Confira a Route da
 
 Em **Namespaces**, selecione os namespaces e clique em **Ativar monitoramento**, ou ligue a chave em **Efetividade**, para ver o que as policies bloqueiam, com origem, destino e porta. A tela também mostra quanto do cluster está protegido e o que mudou desde a instalação. Veja [Efetividade das policies](efetividade.md).
 
+## Visão geral
+
+É a primeira tela para quem administra os perfis. Ela mostra quantas aplicações têm as policies de um perfil, os perfis, os pods protegidos e os bloqueios do dia, e duas listas:
+
+- **Próximos passos**: o caminho da descoberta do tráfego ao acompanhamento dos bloqueios, com o que já foi feito.
+- **Precisa de atenção**: perfis com namespaces sem as policies, o último teste de um namespace com divergência e avisos sobre os endereços do cluster.
+
+Quem não administra os perfis começa por **Policies em uso**, com as dos namespaces a que tem acesso. A lista mostra as das aplicações; mude o tipo para ver também as da plataforma.
+
 ## Ajuda e versão instalada
 
 O botão **?**, no alto da interface, abre a ajuda. Ela mostra a versão instalada, os recursos opcionais ligados e os endereços da documentação dessa versão. O operador não consulta a internet para isso: os links abrem no seu navegador.
 
 ## Resolver problemas
 
-Comece pelo status, que tem uma linha por namespace:
+Na interface, abra o perfil: a página dele mostra a situação, o motivo e o que fazer em cada namespace. Pela linha de comando, veja o status:
 
 ```sh
 oc get npp
