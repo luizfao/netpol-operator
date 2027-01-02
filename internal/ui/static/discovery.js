@@ -93,8 +93,11 @@ function viewCollection(openProfile, ns) {
   const actions = h('div', { class: 'app-actions' });
   const top = h('div', { class: 'app-stack' });
   const names = h('div');
+  const repeated = h('div');
   const count = h('span', { class: 'app-subtle' });
-  const updateCount = () => { count.textContent = `${(current?.rows ?? []).filter(isChosen).length} de ${current?.rows.length ?? 0} conexões serão liberadas`; };
+  // Os acessos repetidos, sem o nome do pod, ficam fora da lista e da conta.
+  const rows = () => (current?.rows ?? []).filter((r) => !r.repeats);
+  const updateCount = () => { count.textContent = `${rows().filter(isChosen).length} de ${rows().length} conexões serão liberadas`; };
   const peer = (r) => {
     if (r.class === 'api' || r.class === 'routes') return [CLASSES[r.class], subtle(r.peer.name)];
     if (r.class === 'node' && r.direction === 'ingress') return [CLASSES.node, subtle('inclui as sondas do kubelet')];
@@ -107,12 +110,12 @@ function viewCollection(openProfile, ns) {
   const list = table({
     label: 'Conexões',
     columns: [{ title: '', hidden: 'Liberar', narrow: true }, { title: 'Sentido', sort: (r) => r.direction }, { title: 'Workload', sort: (r) => r.local.name }, { title: 'Outro lado', sort: (r) => `${r.peer.namespace ?? ''}/${r.peer.name}` }, 'IPs', { title: 'Porta', sort: (r) => r.port }, 'Nomes DNS', 'Situação', { title: 'Última vez', sort: (r) => r.lastSeen }],
-    items: () => (current?.rows ?? []).filter((r) => (!direction || r.direction === direction) && text(r).includes(filter)),
+    items: () => rows().filter((r) => (!direction || r.direction === direction) && text(r).includes(filter)),
     row: (r) => [
       check('', { 'aria-label': `Liberar ${r.local.name} e ${r.peer.name}, porta ${r.port}`, checked: isChosen(r), disabled: !!r.problem, onchange: (e) => { chosen.set(r.id, e.target.checked); updateCount(); } }),
       r.direction === 'ingress' ? 'Entrada' : 'Saída', workload(r.local), peer(r),
       ips(r), `${r.port}/${r.protocol}`, r.names?.join(', ') || h('span', { class: 'app-subtle' }, '—'),
-      r.problem ? [label('warning', 'Não exportável'), subtle(r.problem)] : r.guess ? label('warning', 'Sentido incerto', 'A conexão já estava aberta quando a coleta começou, e não se sabe quem a iniciou. Uma conexão nova esclarece.') : r.answered || r.protocol !== 'TCP' ? label('success', 'Em uso') : label('warning', 'Sem resposta', 'O destino recusou ou algo bloqueou a conexão. Marque só se ela for legítima.'),
+      r.problem ? [label('warning', 'Não exportável'), subtle(r.problem)] : r.guess ? label('warning', 'Sentido incerto', 'A coleta não viu o início desta conexão, e não se sabe quem a iniciou. Uma conexão nova esclarece.') : r.answered || r.protocol !== 'TCP' ? label('success', 'Em uso') : label('warning', 'Sem resposta', 'O destino recusou ou algo bloqueou a conexão. Marque só se ela for legítima.'),
       when(r.lastSeen),
     ],
     empty: 'Nenhuma conexão registrada até agora.',
@@ -128,10 +131,11 @@ function viewCollection(openProfile, ns) {
       menu('Mais ações', [{ text: 'Recomeçar do zero', danger: true, onclick: () => start(ns, { reset: true }) }, { text: 'Apagar coleta', danger: true, onclick: () => confirmDelete(ns) }]));
     top.replaceChildren(...[
       on && sourceAlert(lastFlow, true), memoryAlert(),
-      current.rows.some((r) => r.guess) && alert('info', 'Há conexões de sentido incerto', 'Elas já estavam abertas quando a coleta começou e vêm desmarcadas. Continue a coleta e espere conexões novas, ou reinicie os pods.'),
+      rows().some((r) => r.guess && !r.problem) && alert('info', 'Há conexões de sentido incerto', 'A coleta não viu o início delas, e elas vêm desmarcadas. Continue a coleta e espere conexões novas. Se elas não vierem, reinicie os pods.'),
       current.truncated && alert('warning', 'A coleta atingiu o limite', 'Há conexões ou nomes demais, e parte do tráfego não foi registrada. As policies geradas podem bloquear algo legítimo.'),
       card('Coleta', {}, details([['Situação', status(current)], ['Início', when(current.startedAt)], [on ? 'Termina em' : 'Terminou em', when(current.stoppedAt ?? current.endsAt)], ['Iniciada por', current.startedBy]])),
     ].filter(Boolean));
+    drawRepeated();
     names.replaceChildren(...(current.unmatchedNames.length ? [card('Nomes consultados sem IP associado', {},
       h('p', { class: 'app-subtle' }, 'O namespace consultou estes nomes, mas nenhuma conexão vista usa os IPs deles. Nomes com mais de 30 caracteres chegam sem o final, como cloudresourcemanager no lugar de cloudresourcemanager.googleapis.com, e também aparecem aqui.'),
       h('p', {}, current.unmatchedNames.join(', ')))] : []));
@@ -140,6 +144,17 @@ function viewCollection(openProfile, ns) {
     if (focused) list.querySelector(`[aria-label="${CSS.escape(focused)}"]`)?.focus();
     updateCount();
   };
+  function drawRepeated() {
+    const items = current.rows.filter((r) => r.repeats);
+    const byId = new Map(current.rows.map((r) => [r.id, r]));
+    const open = repeated.querySelector('details')?.open;
+    const inside = repeated.contains(document.activeElement);
+    repeated.replaceChildren(...(items.length ? [card('Acessos repetidos, sem o nome do pod', {},
+      h('p', { class: 'app-subtle' }, 'O pod foi criado ou apagado durante a coleta, e parte do tráfego dele chegou só com o IP. Os mesmos acessos já estão na lista acima, com o nome. Não é preciso fazer nada.'),
+      h('details', { open }, h('summary', {}, items.length === 1 ? 'Ver o acesso repetido' : `Ver os ${items.length} acessos repetidos`),
+        h('ul', {}, items.map((r) => { const same = byId.get(r.repeats); return h('li', {}, `${r.local.name} e ${r.peer.name}: o mesmo que ${same.direction === 'ingress' ? 'a entrada de' : 'a saída para'} ${same.peer.name}, porta ${same.port}/${same.protocol}`); }))))] : []));
+    if (inside) repeated.querySelector('summary')?.focus();
+  }
   async function refresh() {
     const res = await api('GET', `${path(ns)}?rev=${rev}`);
     rev = res.rev;
@@ -149,7 +164,7 @@ function viewCollection(openProfile, ns) {
   }
   async function exportRows() {
     const out = await api('POST', path(ns, 'export'), { ids: current.rows.filter(isChosen).map((r) => r.id) });
-    const left = current.rows.filter((r) => !isChosen(r)).length;
+    const left = rows().filter((r) => !isChosen(r)).length;
     dialog(`Policies para ${ns}`, [
       alert('info', 'Nada foi aplicado ainda', `As policies bloqueiam todo o tráfego do namespace, exceto o que está marcado.${left ? ` Conexões desmarcadas ou não exportáveis, que ficarão bloqueadas: ${left}.` : ''}`),
       out.notes.length > 0 && alert('warning', 'Confira antes de aplicar', h('ul', {}, out.notes.map((n) => h('li', {}, n)))),
@@ -164,5 +179,5 @@ function viewCollection(openProfile, ns) {
   return page({ title: ns, badge: 'NS', breadcrumb: [['Descoberta de tráfego', 'discovery']], actions }, top,
     toolbar(search('Filtrar por nome, IP ou porta', (v) => { filter = v; list.draw(); }),
       control(h('select', { 'aria-label': 'Sentido', onchange: (e) => { direction = e.target.value; list.draw(); } }, [['', 'Entrada e saída'], ['ingress', 'Só entrada'], ['egress', 'Só saída']].map(([v, t]) => h('option', { value: v }, t)))), count),
-    list, names);
+    list, repeated, names);
 }

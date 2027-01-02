@@ -18,8 +18,8 @@ const (
 	maxServers = 20_000
 )
 
-// Guess acompanha uma conexão cujo sentido foi deduzido só das portas, sem prova: ela já estava aberta
-// quando a coleta começou, e as duas portas podem ser de cliente. Guarda o último par visto, para
+// Guess acompanha uma conexão cujo sentido foi deduzido só das portas, sem prova: a coleta não viu
+// o início dela, e as duas portas podem ser de cliente. Guarda o último par visto, para
 // corrigir a conexão quando uma prova aparecer.
 type Guess struct {
 	Local netip.AddrPort `json:"local"`

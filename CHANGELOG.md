@@ -2,7 +2,7 @@
 
 O projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). Antes da 1.0, uma versão nova pode mudar campos do perfil; quando isso acontecer, estará descrito aqui.
 
-## Próxima versão
+## 0.8.0
 
 ### Interface
 
@@ -12,6 +12,11 @@ O projeto usa [versionamento semântico](https://semver.org/lang/pt-BR/). Antes 
 - **Policies em uso** também começa pelas aplicações, com o mesmo filtro de tipo.
 - Os filtros e a posição da lista continuam ao abrir um item e voltar.
 - Quem usa o teclado continua de onde estava ao trocar de tela, fechar uma janela ou remover uma regra.
+
+### Descoberta de tráfego
+
+- Quando um pod é criado ou apagado durante a coleta, os acessos que chegam só com o IP e já estão na lista com o nome do pod ficam em um resumo abaixo dela. Antes, cada um era mais uma linha, não exportável. As policies geradas não mudam.
+- O aviso de **sentido incerto** não afirma mais que a conexão já estava aberta quando a coleta começou: a coleta só não viu o início dela.
 
 ## 0.7.0
 

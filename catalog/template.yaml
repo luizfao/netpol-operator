@@ -21,6 +21,8 @@ entries:
     replaces: netpol-operator.v0.6.0
   - name: netpol-operator.v0.7.0
     replaces: netpol-operator.v0.6.1
+  - name: netpol-operator.v0.8.0
+    replaces: netpol-operator.v0.7.0
 - schema: olm.bundle
   image: ghcr.io/luizfao/netpol-operator-bundle@sha256:2980735d0b0053e9c0063adb5d239bb42d192af55e6bd552393440cb0c8af819 # v0.5.0
 - schema: olm.bundle
@@ -32,4 +34,6 @@ entries:
 - schema: olm.bundle
   image: ghcr.io/luizfao/netpol-operator-bundle@sha256:1f592b4a172fdf3df7085adc4fb69a7ff45133461267d5397bc18db587758713 # v0.6.1
 - schema: olm.bundle
-  image: ghcr.io/luizfao/netpol-operator-bundle:v0.7.0
+  image: ghcr.io/luizfao/netpol-operator-bundle@sha256:50ecb86f856d11a3a2aa3343eafa22e782d6b02b2d5f974a40aea157246f9c0f # v0.7.0
+- schema: olm.bundle
+  image: ghcr.io/luizfao/netpol-operator-bundle:v0.8.0
